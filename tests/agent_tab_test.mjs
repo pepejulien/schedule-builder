@@ -200,4 +200,36 @@ if (agent) {
   ok('new windows as before', window.open('/x') === 'opened');
   ok('no link guard', !listeners.length);
 }
+// Compass: not in an agent tab at all (no script, no button, no call); a normal tab mounts it as before
+{
+  const added = [];
+  const el = (tag) => ({ tag, set href(v) { this._h = v; }, get href() { return this._h; } });
+  document.head = { appendChild: (e) => added.push(e) };
+  document.body = { appendChild: (e) => added.push(e) };
+  document.createElement = el;
+  document.querySelector = () => null;
+  document.getElementById = () => null;
+  document.addEventListener = () => {};
+  // the page's libraries (preact, htm) come from the browser; stand-ins let compass.js load here
+  const { register } = await import('node:module');
+  const stub = 'export const h=()=>null,render=()=>{},useState=(v)=>[v,()=>{}],useEffect=()=>{},useRef=()=>({}),useMemo=(f)=>f(),'
+    + 'useCallback=(f)=>f,useLayoutEffect=()=>{},Fragment=null,createContext=()=>({}),useContext=()=>null;export default ()=>()=>null;';
+  const hooks = 'export async function resolve(s,c,n){ if(/^(preact|htm)/.test(s)) return {url:"stub:"+s,shortCircuit:true}; return n(s,c); }'
+    + 'export async function load(u,c,n){ if(u.startsWith("stub:")) return {format:"module",source:' + JSON.stringify(stub) + ',shortCircuit:true}; return n(u,c); }';
+  register('data:text/javascript,' + encodeURIComponent(hooks));
+  const { allowedCompass, mountCompass } = await import('../public/app/compass.js');
+  RAW.agentCall = rec('agentCall');
+  RAW.me = () => ({ name: 'Jose', active: true, apps: {} });
+  const before = calls.length;
+  if (agent) {
+    ok('compass: not allowed in an agent tab', allowedCompass() === false);
+    mountCompass();
+    ok('compass: nothing loaded, no call, no state', !added.length && calls.length === before && !window.AGENT_CHAT);
+  } else {
+    ok('compass: allowed in a normal tab', allowedCompass() === true);
+    mountCompass();
+    ok('compass: mounts in a normal tab', added.length >= 1 && !!window.AGENT_CHAT);
+  }
+}
 console.log(`RESULT ${pass} ${fail}`);
+process.exit(0);                                                   // mounting Compass leaves timers running

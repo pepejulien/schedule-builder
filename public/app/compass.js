@@ -22,6 +22,7 @@ const sundayOf = (iso) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.g
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 export function allowedCompass() {
+  if (agentTab()) return false;                   // an HQ errand tab never talks to Compass under the person's sign-in
   const J = window.JAJB;
   if (!J || typeof J.agentCall !== 'function') return false;
   const me = J.me && J.me();
@@ -31,7 +32,7 @@ export function allowedCompass() {
 
 let mounted = false;
 export function mountCompass() {
-  if (mounted || !allowedCompass()) return;
+  if (mounted || agentTab() || !allowedCompass()) return;
   mounted = true;
   const J = window.JAJB;
   const ready = [];
