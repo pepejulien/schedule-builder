@@ -13,7 +13,7 @@
 // is the manager who typed it in (Driver preferences / this page).
 import { dayLabel, timeLabel, offerWhat, offerCounts, stripStatus, dayOffers, isCancelled } from './offers-model.js';
 import { normPref, prefOffDays } from '../lib/driver-prefs.js';
-import { renameTimeoff, renameReviews, oldNameRows } from '../lib/driver-identity.js';
+import { renameTimeoff, renameReviews, oldNameRows, currentName } from '../lib/driver-identity.js';
 
 export const APP_BY = 'Driver app';
 export const SPAN = 14;     // "Next 14 days" / "Past 14 days"
@@ -449,6 +449,7 @@ export function liveWorking(summary, activeNames, date) {
 // {show: 'all'|'off'|'vet'|'vto', driver, counts: 'requested'|'weekly'|'both'} ("Days off" includes the
 // reviews and the off counts; VET / VTO don't).
 // src = {offByWeek, smByWeek, offers: schedule_offers rows, takesById: {offerId: takes | undefined}, reviews,
+//        ids: the roster's driver ids (driver-identity driverIds) so a take under an old name is found by the current one,
 //        blocked: {day: entry}, prefs: Driver preferences doc, activeNames: the active roster's names}.
 //   blocked  the day's blocked entry ({reason, by, at}) or null — whatever the filter
 //   counts   offCounts() under filter.counts (null with VET / VTO only); working = liveWorking() (context)
@@ -471,6 +472,8 @@ export function dayViews(from, to, src, filter = {}) {
   const show = filter.show || 'all', driver = filter.driver || '';
   const s = src || {};
   const takesOf = (o) => (s.takesById || {})[o.id];
+  // a take made under a driver's old name is theirs under the current one (#1714; Transporter ID first) — read only
+  const takeMatch = (t) => driverMatch(currentName(s.ids, t.name, t.tid), driver) || driverMatch(t.name, driver);
   const out = {};
   for (let d = from; d <= to; d = shiftISO(d, 1)) {
     out[d] = { waiting: [], offs: [], denied: [], offers: [], cancelled: [], chips: [], blocked: blockedOf(s.blocked, d), counts: null,
@@ -511,7 +514,7 @@ export function dayViews(from, to, src, filter = {}) {
     if (!o || !out[o.date] || !kinds.includes(o.kind === 'vto' ? 'vto' : 'vet')) continue;
     if (driver) {
       const t = takesOf(o);
-      if (!Array.isArray(t) || !t.some((x) => x && driverMatch(x.name, driver))) continue;
+      if (!Array.isArray(t) || !t.some((x) => x && takeMatch(x))) continue;
     }
     (byDate[o.date] = byDate[o.date] || []).push(o);
   }
@@ -522,7 +525,7 @@ export function dayViews(from, to, src, filter = {}) {
     const conflicts = v.offs.filter((r) => r.status.state === 'scheduled').length;
     let takesWaiting = 0;
     for (const o of v.offers) {
-      for (const t of takesOf(o) || []) if (t && PENDING.has(t.status) && driverMatch(t.name, driver)) takesWaiting++;
+      for (const t of takesOf(o) || []) if (t && PENDING.has(t.status) && takeMatch(t)) takesWaiting++;
     }
     const reviewsW = v.waiting.length;
     const pending = takesWaiting + reviewsW;

@@ -533,7 +533,7 @@ export function Requests() {
   // a renamed driver's days off / reviews under the old name count for the current one (#1714) — before withoutGone
   const open = withoutGone(renameOffByWeek(off, ids), renameReviews(reviews, ids), gone, today);
   const filedOld = oldNames(ids, { offByWeek: off, reviews, locksByWeek: lockWeeks, prefs }, today);
-  const src = { offByWeek: open.off, smByWeek: sm, offers, takesById, reviews: open.reviews, blocked,
+  const src = { offByWeek: open.off, smByWeek: sm, offers, takesById, reviews: open.reviews, blocked, ids,
     prefs: mode !== 'requested' ? prefs : null, activeNames: roster.length ? activeNames : null };
   const filter = { show, driver, counts: mode };
   const first = grid.cells[0].date, last = grid.cells[41].date;

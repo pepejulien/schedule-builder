@@ -132,6 +132,17 @@ const cf = conflictsOf(open.off, smByWeek, today, open.reviews);
 eq('conflictsOf: "asked off but still on the schedule"', [cf.drivers, cf.groups.map((g) => [g.date, g.names])], [1, [[SAT, [NEW]]]]);
 const dv = dayViews(SAT, SAT, { offByWeek: open.off, smByWeek, reviews: open.reviews })[SAT];
 eq('dayViews: the conflict chip + the review under the current name', [dv.chips.map((c) => c.text), dv.waiting.map((r) => r.name)], [['⊘ 1 sched', '⏱ 1 wait', '✓ 1 req'], [NEW]]);
+// a VET take made under the old name is found by searching the current name (the take carries the TID); stored take untouched
+{
+  const offer = { id: 'o1', date: SAT, kind: 'vet', status: 'open' };
+  const takes = [{ tid: TID, name: OLD, status: 'waiting', at: 1 }];
+  const find = (driver, withIds) => dayViews(SAT, SAT, { offers: [offer], takesById: { o1: takes }, ids: withIds ? ids : null }, { show: 'vet', driver })[SAT];
+  eq('dayViews: take under the old name, found by the new name', find(NEW, true).offers.map((o) => o.id), ['o1']);
+  eq('dayViews: counted as waiting under the new name', find(NEW, true).chips.some((c) => c.kind === 'pending'), true);
+  eq('dayViews: without ids the new name misses it — the bug', find(NEW, false).offers.length, 0);
+  eq('dayViews: the old name still finds it', find(OLD, true).offers.length, 1);
+  eq('dayViews: the stored take untouched', takes[0].name, OLD);
+}
 eq('oldNames: from the raw feeds', oldNames(ids, { offByWeek, reviews, locksByWeek: { [W]: locks }, prefs: prefsDoc }, today).length, 4);
 ok('renameOffByWeek keeps loading / failed weeks', (() => { const x = renameOffByWeek({ a: undefined, b: null }, ids); return x.a === undefined && x.b === null; })());
 
