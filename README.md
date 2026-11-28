@@ -9,6 +9,18 @@
 > all settings** (Netlify) → **Load a settings file** (Firebase). Screenshot parsing is Netlify-only
 > for now. Netlify keeps running until it is retired.
 
+> **Saved drafts in the Hub + the cloud builder + 🧭 Compass (2026-11-28, Firebase only):** every build and hand edit is
+> also saved to Firestore `schedule_drafts/{weekStart}` (+ `data/wizard`, `data/engine`; `lib/hub-draft.js`,
+> `hub-draft-ui.js`), so an unpublished week opens on any device; a bar says when the Hub has a newer draft of the
+> week than this browser (**Open it** / **Keep mine**). The wizard's inputs now come from ONE place,
+> `lib/week-inputs.js` (Step 1's Live-board files, Step 2's tiers, Step 4's settings + days off + locks, the Build
+> step's engine files, the training record) and the blank wizard from `lib/wizard-state.js`, so the Hub's cloud
+> builder (`JAJB-Hub/firebase/schedule-functions`: this folder's own code + Pyodide engine in Node, synced at deploy)
+> builds a week exactly as this page would — `headless/build-week.js` runs the 5 steps with no screen. Proven on WK49:
+> same config, identical week. **Compass**, the Hub's scheduling agent, uses it: its chat is the Hub's shared
+> `/agent-chat/` panel (`app/compass.js`), it builds and fixes the week as a draft, and a person publishes. Nothing in
+> the cloud can publish. Tests: the existing suites + JAJB-Hub `schedule-functions/tests/emu_jobs.test.mjs`.
+
 > **Live schedule (2026-10-06, Firebase only):** a finished build is **published** to a shared
 > Live board — Firestore `schedule_weeks/{weekStart}` (+ `data/summary`, `data/engine`, `log/*`).
 > Everyone with the Schedule Builder works the week there: call-outs / no-shows / days off, moves,
