@@ -17,6 +17,7 @@ import { candGroup, groupClass, isOff } from '../lib/cand-groups.js';
 import { TIER_META, TIER_ORDER, ConfirmOverride, LimitConfirm, runConfirmed } from './step9-build.js';
 import { lockState } from '../lib/locks.js';
 import { LockMark } from '../live/lock-mark.js';
+import { saveToHub } from '../hub-draft-ui.js';
 
 const DAY_IDX = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 const shortDate = (iso) => { const d = parseISODate(iso); return `${d.getMonth() + 1}/${d.getDate()}`; };
@@ -58,7 +59,10 @@ export async function buildReq(op, payload) {
 }
 export async function saveEngine() {
   const ex = await editRequest('export_state', {});
-  if (ex.ok) setWizard((w) => ({ build: { ...w.build, engine: ex.data.state } }));
+  if (ex.ok) {
+    setWizard((w) => ({ build: { ...w.build, engine: ex.data.state } }));
+    saveToHub();                                 // and to the Hub (schedule_drafts), so it opens on any device
+  }
 }
 
 // An edit that may need pop-ups the engine only reports when tried (set_role):

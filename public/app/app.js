@@ -18,6 +18,7 @@ import { Settings } from './settings.js';
 import { LiveBoard } from './live/live-board.js';
 import { Requests, useConflictCount } from './live/requests.js';
 import { Drivers } from './drivers.js';
+import { HubDraftBar } from './hub-draft-ui.js';
 
 // A step rendered INSIDE another step hides its own Back/Next bar.
 export const Embedded = createContext(false);
@@ -304,6 +305,8 @@ export function App() {
       if (ok === true) {
         const d = await loadDraft();
         if (d && d.wizard) hydrateWizard(d.wizard);
+        // 🧭 Compass, the scheduling agent (2026-11-28): the shared Hub agent chat, for logins that have it
+        import('./compass.js').then((m) => m.mountCompass()).catch(() => { /* no agent on this site */ });
       }
       setState({ auth: ok === 'no-app' ? 'no-app' : ok ? 'in' : 'out', ...(ok === true ? takeHash() || {} : {}) });
     });
@@ -346,7 +349,7 @@ export function App() {
         ${wide ? html`<${TopNav}/>` : ''}
         <${TopBar}/>
         <${MobileSteps}/>
-        <main>${body}</main>
+        <main>${route !== 'settings' ? html`<${HubDraftBar}/>` : ''}${body}</main>
       </div>
       <${Toast} toast=${toastVal}/>
     </div>`;

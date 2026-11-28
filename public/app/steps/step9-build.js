@@ -16,6 +16,7 @@ import { candGroup, groupClass, isOff } from '../lib/cand-groups.js';
 import { waveBg } from '../live/counts-editor.js';
 import { GROUP_OPTIONS } from '../lib/config-assemble.js';
 import { AdvancedPanel } from './advanced-panel.js';
+import { buildFiles, trainingRows } from '../lib/week-inputs.js';
 import { buildReq, saveEngine, restoreEngine, runAsking, coverage, openSummary, CoverageCard, WeekGrid, DayMenu, PickDriver,
   TradeModal, AddDriverCard, CountsEditor } from './build-editor.js';
 
@@ -190,31 +191,8 @@ const wkJoin = (days) => (days || []).slice().sort((a, b) => DAY_IDX[a] - DAY_ID
 // One row per training pair: {trainer, trainee, day, date (ISO), wave,
 // picked: 'auto'|'chosen'|'manual' (a locked day's own trainer), solo: [days]}. Shown on the card AND saved as the
 // week's training record (Firestore schedule_training/{weekStart}).
-export function trainingRows(r, startISO) {
-  const auto = {};
-  for (const n of (r.notes || [])) {
-    const m = n.match(/^Auto-picked trainer for (.+): (.+) \(rotation\)$/);
-    if (m) auto[m[1]] = m[2];
-  }
-  const row = Object.fromEntries((r.drivers || []).map((d) => [d.name, d]));
-  const isoOf = (day) => {
-    if (!startISO || DAY_IDX[day] == null) return '';
-    const [y, mo, d] = startISO.split('-').map(Number);
-    const dt = new Date(y, mo - 1, d + DAY_IDX[day]);
-    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-  };
-  // a locked training day with the trainer the manager picked (2026-11-20)
-  const manual = new Set((r.locks || []).filter((l) => l.training && l.trainer).map((l) => `${l.name}|${l.day}|${l.trainer}`));
-  return (r.pairlog || []).map(([trainer, trainee, day]) => {
-    const cell = (row[trainee]?.cells || {})[day] || '';
-    return {
-      trainer, trainee, day, date: isoOf(day),
-      wave: (cell.match(/^\d{1,2}:\d{2} [AP]M/) || [''])[0],
-      picked: manual.has(`${trainee}|${day}|${trainer}`) ? 'manual' : auto[trainee] === trainer ? 'auto' : 'chosen',
-      solo: (row[trainee]?.road_days || []).filter((x) => x !== day).sort((a, b) => DAY_IDX[a] - DAY_IDX[b]),
-    };
-  });
-}
+// the week's training record rows: shared with the cloud builder (lib/week-inputs.js)
+export { trainingRows };
 
 function TrainingCard({ r, startISO }) {
   const rows = trainingRows(r, startISO);
@@ -844,46 +822,16 @@ export function Step9Build() {
     // never blocks: a failed read builds without them (driverPrefsFailed -> warning)
     try { await ensureDriverPrefs({ force: true }); } catch { /* build without them */ }
     const wizard = getState().wizard;           // fresh, incl. standing + driver prefs just loaded
-    // Fresh trainer-rotation log, so Auto training pairs pick the right person
-    // even when Trainers & settings was skipped this session.
-    let trainerHistory = wizard.trainerHistory || {};
-    try {
-      const h = await loadTrainingHistory();
-      if (h && typeof h === 'object') trainerHistory = h;
-    } catch { /* use the cached copy */ }
-    const { config } = assembleFromWizard({ ...wizard, trainerHistory });
-    // no route counts made it into the week (2026-10-09): say so plainly instead of the engine's error
-    if (!Object.keys(config.waves || {}).length) {
+    // the engine's files: shared with the cloud builder (lib/week-inputs.js buildFiles) — fresh trainer
+    // rotation, last week's real hours and worked days, the prefs file
+    const bf = await buildFiles(wizard);
+    const trainerHistory = bf.trainerHistory;
+    if (bf.error) {
       setProgress(null);
-      setWizard({ build: { status: 'error', report: null, xlsx: null,
-        error: { kind: 'noroutes', message: 'No routes made it into this week.' } } });
+      setWizard({ build: { status: 'error', report: null, xlsx: null, error: bf.error } });
       return;
     }
-    // last week's REAL hours (Route Tracker clock-outs) for the 12h / 60h checks across the weeks
-    if (wizard.week?.startISO) {
-      try {
-        const act = await actualHoursOnce(prevISO(wizard.week.startISO));
-        const list = actualList(act);
-        if (list.length) config.actual = list;
-      } catch { /* no actual hours: last week counts as planned */ }
-      // last week's worked days from its Live board (midweek changes included), so the
-      // days-in-a-row and 6-in-7 rules see Thu-Sat even without the prior-week upload
-      try {
-        const p = await liveWeek(prevISO(wizard.week.startISO));
-        if (p) config.prev_worked = prevWorkedFrom(JSON.parse(p.summary));
-      } catch { /* not published: the uploaded prior week (if any) is used */ }
-    }
-
-    let prefsText = null;
-    if (config.prefs_csv) {
-      try { prefsText = await bytesToText(await storeGet('standing/prefs.csv')); } catch { prefsText = null; }
-    }
-    const files = {
-      availBytes: wizard.availability.bytes,
-      prevBytes: wizard.priorWeek.bytes || null,
-      prefsText,
-      configJson: JSON.stringify(config),
-    };
+    const files = bf.files;
     const msg = await build(files, (p) => setProgress(p));
     if (!msg.ok) {
       setWizard({ build: { status: 'error', error: msg.error, report: null, xlsx: null } });

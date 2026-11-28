@@ -10,6 +10,7 @@ import { computeTiers, validateDb, sanityWarnings, TIER_ORDER } from '../lib/boa
 import { matchName } from '../lib/names.js';
 import { deriveGroup, groupToValue, hasTierOverlap, GROUP_OPTIONS } from '../lib/config-assemble.js';
 import { storeGet, storePutJSON, onFirebase } from '../api.js';
+import { tierRows } from '../lib/week-inputs.js';
 
 export function Step3Tiers() {
   const avail = useStore((s) => s.wizard.availability);
@@ -45,32 +46,12 @@ export function Step3Tiers() {
     setBusy(true); setErr('');
     try {
       const db = fromDash ? await fetchBoardFromDashboard() : await fetchBoardDb(pw);
-      const probs = validateDb(db);
-      if (probs.length) throw Object.assign(new Error('Board data format changed: ' + probs.join('; ')), { code: 'format' });
+      // tiers → day targets: shared with the cloud builder (lib/week-inputs.js tierRows)
+      const t = tierRows(db, roster, aliases, seedRows(), fromDash ? 'dashboard' : 'sheet');
       if (!fromDash) setStoredBoardPw(pw);
-      const tiers = computeTiers(db, 30);
-      const rows = seedRows();
-      const newUnmatched = [];
-      const usedRoster = new Set();
-      for (const t of tiers) {
-        const m = matchName(t.name, roster, aliases);
-        if (m.match && !usedRoster.has(m.match)) {
-          usedRoster.add(m.match);
-          const g = deriveGroup(t.tier, t.routes);
-          rows[m.match] = {
-            tier: t.tier, routes: t.routes, rate: t.rate,
-            groupValue: groupToValue(g),
-            conflict: hasTierOverlap(t.tier, t.routes),
-            touched: false, onBoard: true, boardName: t.name,
-          };
-        } else {
-          newUnmatched.push({ boardName: t.name, tier: t.tier, routes: t.routes, rate: t.rate, chosen: '' });
-        }
-      }
-      setUnmatched(newUnmatched);
-      const warnings = sanityWarnings(tiers, db.asof);
-      setWizard({ tierByDriver: rows, tierMeta: { asof: db.asof, fetched: true, warnings,
-        source: fromDash ? 'dashboard' : 'sheet' } });
+      const tiers = { length: t.count };
+      setUnmatched(t.unmatched);
+      setWizard({ tierByDriver: t.rows, tierMeta: t.meta });
       toast(`${fromDash ? 'Driver Dashboard' : 'Board'} loaded — ${tiers.length} drivers (as of ${db.asof})`);
     } catch (e) {
       if (e.code === 'password') setStoredBoardPw('');

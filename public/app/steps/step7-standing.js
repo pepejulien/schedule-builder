@@ -8,17 +8,12 @@ import { storeGet, storePutJSON, loadTrainingHistory, timeoffOnce, locksOnce } f
 import { readDriverPrefs } from '../lib/driver-prefs.js';
 import { AUTO_TRAINER, trainerRotation } from '../lib/config-assemble.js';
 import { resolveFuzzy } from '../lib/names.js';
+import { DEFAULT_STANDING, readStanding, readLiveInputs } from '../lib/week-inputs.js';
 import { loadDriverRoster } from '../lib/driver-prefs.js';
 import { loadDriverInfo } from '../lib/driver-identity.js';
 
-export const DEFAULT_STANDING = {
-  exclude: ['Zackary McDonald', 'Rachel Rhoades', 'Greyson Turner'],
-  bench: [],
-  dispatch: { 'Connor Stephenson': ['Fri', 'Sat'] },
-  trainers: ['Alex Keller', 'Barry Hughes', 'Joseph Gebczyk', 'Jade Oakes',
-    'Lexie McMillan', 'Connor Stephenson', 'Matthew Dutton'],
-  trainingPairs: [],
-};
+// the defaults live with the other wizard inputs (lib/week-inputs.js), shared with the cloud builder
+export { DEFAULT_STANDING };
 
 function NameChips({ names, roster, onChange, placeholder }) {
   const [sel, setSel] = useState('');
@@ -48,10 +43,8 @@ function DayPicker({ days, onChange }) {
 // them. Safe to call repeatedly.
 export async function ensureStanding() {
   if (getState().wizard.standing) return;
-  let cfg = null, hasPrefs = false;
-  try { cfg = await storeGet('standing/config.json'); } catch { /* defaults */ }
-  try { hasPrefs = !!(await storeGet('standing/prefs.csv')); } catch { /* none */ }
-  if (!getState().wizard.standing) setWizard({ standing: { ...DEFAULT_STANDING, ...(cfg || {}), hasPrefs } });
+  const standing = await readStanding();
+  if (!getState().wizard.standing) setWizard({ standing });
 }
 
 // Load the Drivers-page preferences and this week's requested days off into
@@ -63,31 +56,8 @@ let prefsLoading = null;
 export function ensureDriverPrefs({ force = false } = {}) {
   if (prefsLoading) return prefsLoading.then(() => ensureDriverPrefs({ force }));
   prefsLoading = (async () => {
-    const weekISO = getState().wizard.week?.startISO;
-    let doc = null, failed = false;
-    try { doc = await readDriverPrefs(); } catch { failed = true; }
-    let aliases = getState().wizard.nameAliases || {};
-    try { const a = await storeGet('standing/aliases.json'); if (a && typeof a === 'object') aliases = a; } catch { /* keep */ }
-    // the roster's Transporter IDs + old names (#1714; null = couldn't read: records match by name as before)
-    const patch = { driverPrefs: doc, driverPrefsFailed: failed, nameAliases: aliases, driverInfo: await loadDriverInfo() };
-    const w = getState().wizard;
-    if (weekISO && (force || w.timeoffFailed || w.weekTimeoffISO !== weekISO || !w.weekTimeoff)) {
-      let t = null;
-      try { t = await timeoffOnce(weekISO); } catch { t = null; }
-      // a failed read is not cached as loaded: the next call tries again
-      patch.weekTimeoff = t;
-      patch.weekTimeoffISO = weekISO;
-      patch.timeoffFailed = !t;
-    }
-    // this week's locked days (2026-11-20), read on the same terms as the days off
-    if (weekISO && (force || w.locksFailed || w.weekLocksISO !== weekISO || !w.weekLocks)) {
-      let l = null;
-      try { l = await locksOnce(weekISO); } catch { l = null; }
-      patch.weekLocks = l;
-      patch.weekLocksISO = weekISO;
-      patch.locksFailed = !l;
-    }
-    setWizard(patch);
+    // the reads are shared with the cloud builder (lib/week-inputs.js readLiveInputs)
+    setWizard(await readLiveInputs(getState().wizard, { force }));
   })().finally(() => { prefsLoading = null; });
   return prefsLoading;
 }

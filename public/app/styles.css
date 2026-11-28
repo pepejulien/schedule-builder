@@ -1028,3 +1028,8 @@ button.rq-cell.blocked { background: repeating-linear-gradient(135deg, #f1f2f5 0
   padding: 4px 12px; letter-spacing: .01em; }
 .pubbox.agent { display: block; }
 .pubbox.agent p { margin: 0; }
+
+/* a draft of this week saved in the Hub (hub-draft-ui.js, 2026-11-28) */
+.hubdraft { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  border-left: 4px solid var(--accent); margin-bottom: 14px; }
+.hubdraft .row { flex-wrap: nowrap; }
