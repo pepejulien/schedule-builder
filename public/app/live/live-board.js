@@ -1176,6 +1176,7 @@ function Board() {
         revert();
         const msg = e.code === 'conflict'
           ? `${e.message} The page now shows the latest version — make your change again if it's still needed.`
+          : e.code === 'agent-tab' ? `Not saved — ${e.message}`
           : `Not saved — ${e.message || e}. Check the connection and try again.`;
         toast(msg, e.code === 'conflict' ? 'warn' : 'err');
         saving.current = false;

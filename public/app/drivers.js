@@ -7,7 +7,7 @@ import { useStore, setState, toast } from './store.js';
 import { Spinner } from './ui.js';
 import { DAYS } from './lib/waves.js';
 import { parseISODate, toISODate, addDays } from './lib/weeks.js';
-import { canTimeoff, timeoffOnce, saveTimeoff, clearTimeoff, liveWeeks } from './api.js';
+import { canTimeoff, timeoffOnce, saveDriverDayOff, clearDriverDayOff, liveWeeks } from './api.js';
 import { loadDriverPrefs, saveDriverPref, loadDriverRoster, normPref, prefSummary, weekendOn, altDayOff } from './lib/driver-prefs.js';
 import { loadDriverIds, currentName, renamePrefs } from './lib/driver-identity.js';
 
@@ -84,7 +84,7 @@ function DaysOff({ name }) {
       try { pub = await built.current; }
       catch { setMsg("Couldn't check which weeks are built — check the connection."); return; }
       if (pub.has(week)) { setMsg('That week is already built — mark the day off on the Live schedule instead.'); return; }
-      await saveTimeoff(week, name, date, note.trim().slice(0, 300));
+      await saveDriverDayOff(week, name, date, note.trim().slice(0, 300));
       if (!alive.current) return;
       setDate(''); setNote('');
       toast('Day off added');
@@ -95,7 +95,7 @@ function DaysOff({ name }) {
   };
   const remove = async (t) => {
     setBusy(true);
-    try { await clearTimeoff(t.week, t.name, t.day); await load(); }
+    try { await clearDriverDayOff(t.week, t.name, t.day); await load(); }
     catch { toast("Couldn't remove it — check your connection and try again.", 'err'); }
     finally { if (alive.current) setBusy(false); }
   };

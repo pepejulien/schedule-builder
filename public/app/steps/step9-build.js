@@ -9,6 +9,7 @@ import { assembleFromWizard } from '../build-inputs.js';
 import { build, editRequest, isReady } from '../solver-client.js';
 import { storeGet, loadTrainingHistory, saveTrainingWeek, canLive, liveWeek, liveWeeks, deleteLiveWeek, actualHoursOnce } from '../api.js';
 import { saveWeek, actualList, prevISO, prevWorkedFrom } from '../live/live-model.js';
+import { agentTab, AGENT_NOTE } from '../agent-tab.js';
 import { driverCsv } from '../lib/driver-csv.js';
 import { parseISODate as pd } from '../lib/weeks.js';
 import { candGroup, groupClass, isOff } from '../lib/cand-groups.js';
@@ -608,6 +609,8 @@ function PublishCard({ wizard, r }) {
   const [st, setSt] = useState({ busy: false, err: '' });
   const pub = wizard.build.published;               // {rev, edits, label} once published
   const changed = pub && (pub.edits !== (r.edits || []).length || pub.label !== wizard.week.label);
+  // an agent tab (agent-tab.js): no Publish here, and no link to a clean tab — Jose publishes from his own
+  if (agentTab()) return html`<div class="pubbox agent"><p class="hint">${AGENT_NOTE}</p></div>`;
   if (!canLive()) {
     return html`<p class="hint">Save the workbook wherever you keep your schedules — you'll upload it as "last week" next time.
       (The Live board, where the week is worked day by day, is on jajb-ops.web.app/schedule/.)</p>`;
@@ -618,6 +621,10 @@ function PublishCard({ wizard, r }) {
     if (open.length && !window.confirm(`Not everything is covered yet:\n\n   • ${open.join('\n   • ')}\n\nPublish anyway?`)) return;
     setSt({ busy: true, err: '' });
     try {
+      // a fresh tab / reload: the build (hand edits included) goes back into the engine first — buildReq
+      // waits for a restore already running, or starts one from the draft (2026-11-28)
+      const ready = await buildReq('export_state', {});
+      if (!ready.ok) throw Object.assign(new Error(ready.error.message), { kind: ready.error.kind });
       const weekISO = wizard.week.startISO;
       const cur = await liveWeek(weekISO);
       // the same week number already published under another Sunday (2026-10-07): one week, one
@@ -882,6 +889,7 @@ export function Step9Build() {
       setWizard({ build: { status: 'error', error: msg.error, report: null, xlsx: null } });
       return;
     }
+    setState({ engineStale: false });            // the engine holds this new build now
     setWizard({ build: { status: 'done', report: msg.report, xlsx: msg.xlsx, error: null }, trainerHistory });
     saveEngine();                                // hand edits survive a reload from here on
     // the week's training record: drives the rotation, and (on Firebase) is

@@ -5,8 +5,50 @@
 //     schedule_training/{weekStart} (shaped so other JAJB apps can read them later).
 //   * the old Netlify site — shared password + Netlify Functions (/api/*).
 // Every caller uses the same functions below and never needs to know which.
+import { agentTab, agentRefusal } from './agent-tab.js';
 
 export const onFirebase = () => typeof window !== 'undefined' && !!window.JAJB;
+
+// ------------------------------------------------------------- agent tab --
+// An agent tab (agent-tab.js, ?agent=hq) writes nothing to the database but what a build needs: the
+// wizard's own saves (standing settings, name matches, the week's training record) and Driver
+// preferences (schedule/drivers, the specific days off its page adds). Default-deny: window.JAJB itself
+// is wrapped, so every other write — publish (saveScheduleWeek), deleteScheduleWeek, notes, offers,
+// review and counter decisions, day blocks, locks, sign-out, and any added later — is refused with a
+// clear message, from api.js or from code that goes around it. Reads go through unchanged.
+const AGENT_READS = new Set(['ready', 'user', 'me', 'onMe', 'has', 'isOwner', 'waitMe', 'watch',
+  'scheduleGet', 'scheduleWeeks', 'scheduleWeekData', 'scheduleTraining', 'driverBoardData']);
+const AGENT_WRITES = {
+  schedulePut: (name) => ['standing', 'aliases', 'drivers'].includes(name),
+  saveScheduleTraining: () => true,
+  saveScheduleTimeoff: () => agentDaysOff > 0,      // only from the Driver preferences page (saveDriverDayOff)
+  deleteScheduleTimeoff: () => agentDaysOff > 0,
+};
+const AGENT_STUBS = { ideaNudges: () => () => {} };  // the hub's idea pop-ups: none in an agent tab
+let agentDaysOff = 0;
+const refused = (what) => Promise.reject(agentRefusal(what));
+function guard(J) {
+  if (!J || typeof J !== 'object' || J.__agentTab) return J;
+  return new Proxy(J, {
+    get(t, k) {
+      if (k === '__agentTab') return true;
+      const v = t[k];
+      if (typeof v !== 'function' || typeof k !== 'string' || AGENT_READS.has(k) || /^watch[A-Z]/.test(k)) return v;
+      if (AGENT_STUBS[k]) return AGENT_STUBS[k];
+      const ok = AGENT_WRITES[k];
+      return (...a) => (ok && ok(...a) ? v.apply(t, a) : refused(k));
+    },
+  });
+}
+if (agentTab() && typeof window !== 'undefined') {
+  // wrapped now, or the moment the sign-in bundle sets it; it can't be swapped back afterwards
+  let J = guard(window.JAJB);
+  try {
+    Object.defineProperty(window, 'JAJB', { configurable: false, enumerable: true,
+      get: () => J, set: (v) => { if (!J) J = guard(v); } });
+  } catch { window.JAJB = J; }
+}
+const noAgent = (what) => (agentTab() ? refused(what) : null);
 
 // ---------------------------------------------------------------- Netlify --
 async function req(path, opts = {}) {
@@ -43,6 +85,7 @@ export async function login(password) {
 }
 
 export async function logout() {
+  if (agentTab()) throw agentRefusal('signing out');
   if (onFirebase()) {
     await window.JAJB.signOut();
     location.href = '/';
@@ -170,6 +213,7 @@ export async function exportSettings() {
 }
 
 export async function importSettings(data) {
+  if (agentTab()) throw agentRefusal('loading a settings file');
   if (!data || data.kind !== 'jajb-schedule-settings') throw new Error("That isn't a Schedule Builder settings file.");
   const done = [];
   if (data.standing) { await storePutJSON('standing/config.json', data.standing); done.push('standing settings'); }
@@ -331,8 +375,17 @@ export function liveSummaryOnce(weekISO, accept = () => true, ms = 6000) {
 // {"<ISO day>|<name>": {name, day, note, by, at}} — the weekly build turns them into Unavailable days.
 export const canTimeoff = () => onFirebase() && typeof window.JAJB.watchScheduleTimeoff === 'function';
 export const watchTimeoff = (weekISO, cb) => (canTimeoff() ? window.JAJB.watchScheduleTimeoff(weekISO, cb) : (cb({}), () => {}));
-export const saveTimeoff = (weekISO, name, dayISO, note) => window.JAJB.saveScheduleTimeoff(weekISO, name, dayISO, note || '');
-export const clearTimeoff = (weekISO, name, dayISO) => window.JAJB.deleteScheduleTimeoff(weekISO, name, dayISO);
+export const saveTimeoff = (weekISO, name, dayISO, note) => noAgent('saveScheduleTimeoff')
+  || window.JAJB.saveScheduleTimeoff(weekISO, name, dayISO, note || '');
+export const clearTimeoff = (weekISO, name, dayISO) => noAgent('deleteScheduleTimeoff')
+  || window.JAJB.deleteScheduleTimeoff(weekISO, name, dayISO);
+// The same two from the Driver preferences page (drivers.js): an agent tab may save these.
+function driverDaysOff(run) {
+  agentDaysOff++;
+  try { return run(); } finally { agentDaysOff--; }
+}
+export const saveDriverDayOff = (weekISO, name, dayISO, note) => driverDaysOff(() => window.JAJB.saveScheduleTimeoff(weekISO, name, dayISO, note || ''));
+export const clearDriverDayOff = (weekISO, name, dayISO) => driverDaysOff(() => window.JAJB.deleteScheduleTimeoff(weekISO, name, dayISO));
 // Once: the first snapshot ({} = really no days off), or null when the read failed or
 // nothing came back in time — so a failure never looks like "nobody asked off".
 // Netlify (no time off at all) is {}.
@@ -358,7 +411,7 @@ export function timeoffOnce(weekISO, ms = 6000) {
 // same logins that publish and edit a week. An older jajb.js has none: canLocks() is false, no lock buttons,
 // and the build runs without locks.
 export const canLocks = () => onFirebase() && typeof window.JAJB.watchScheduleLocks === 'function';
-export const canEditLocks = () => canLocks() && typeof window.JAJB.saveScheduleLock === 'function'
+export const canEditLocks = () => canLocks() && !agentTab() && typeof window.JAJB.saveScheduleLock === 'function'
   && typeof window.JAJB.deleteScheduleLock === 'function';
 export const watchLocks = (weekISO, cb) => (canLocks() ? window.JAJB.watchScheduleLocks(weekISO, cb) : (cb({}), () => {}));
 export const saveLock = (weekISO, lock) => window.JAJB.saveScheduleLock(weekISO, lock);
@@ -400,7 +453,7 @@ export const unblockDay = (dayISO) => window.JAJB.unblockDay(dayISO);
 // VET / VTO offers for drivers (Driver App SPEC-v2 §6, 2026-10-12): Firestore schedule_offers/{id}
 // + takes/{tid}, posted and closed from the Live board's VET / VTO strip (live/offers.js). Field names:
 // jajb.js saveScheduleOffer. An older jajb.js has none of these: canOffers() is false and the strip stays hidden.
-export const canOffers = () => onFirebase() && typeof window.JAJB.watchScheduleOffers === 'function'
+export const canOffers = () => onFirebase() && !agentTab() && typeof window.JAJB.watchScheduleOffers === 'function'
   && typeof window.JAJB.saveScheduleOffer === 'function' && typeof window.JAJB.closeScheduleOffer === 'function';
 // week (its Sunday) | null (every offer dated from 14 days ago on) -> cb(rows | null when refused)
 export const watchOffers = (week, cb) => (canOffers() ? window.JAJB.watchScheduleOffers(week, cb) : (cb([]), () => {}));
@@ -420,7 +473,7 @@ export const deleteOffer = (id) => window.JAJB.deleteScheduleOffer(id);
 export const canPreviewOffer = () => onFirebase() && typeof window.JAJB.offerPreview === 'function';
 export const previewOffer = (fields) => window.JAJB.offerPreview(fields);
 // a VET counter ("I'd rather do a backup"): yes = approved in the other role, no = declined
-export const canDecideCounter = () => onFirebase() && typeof window.JAJB.decideCounter === 'function';
+export const canDecideCounter = () => onFirebase() && !agentTab() && typeof window.JAJB.decideCounter === 'function';
 export const decideCounter = (offerId, tid, yes) => window.JAJB.decideCounter(offerId, tid, yes);
 
 // Drivers' shift giveaways / trades (Driver App SPEC-v3, 2026-10-15): Firestore driver_trades/{id} +

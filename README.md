@@ -89,6 +89,23 @@
 > A read-only "Filed under an old name: <old> is now <current> — <what> on <date>" line shows on the Requests page,
 > the not-built week and the build's review step. Test: `node tests/driver_identity_test.mjs`.
 
+> **Agent tab (2026-11-28, request #1723):** a page opened with **`?agent=hq`** (HQ's PC errands; any non-empty
+> `agent=` value counts) is an agent tab: `app/agent-tab.js` stores it at boot in sessionStorage `jajb.agentTab`, so
+> it holds through reloads and in-app moves in that tab, a normal new tab doesn't get it, and nothing in the page
+> turns it off. There: no Publish / Publish again (the Build step says "Built by an agent. Open the Schedule Builder
+> in your own tab to review and publish."), no VET / VTO posting, counter answers or lock buttons, a thin "Agent tab:
+> publishing is off here" line on every page, links out of the page and new windows do nothing, Sign out refused.
+> The real block is `app/api.js`: it wraps `window.JAJB` itself (default-deny, also for code that goes around
+> api.js and for any jajb.js function added later) — only reads, `schedulePut` for standing / aliases / drivers,
+> `saveScheduleTraining`, and the Driver preferences page's days off (`saveDriverDayOff` / `clearDriverDayOff`) go
+> through; everything else rejects with code `agent-tab` and a plain message. Jose publishes from his own tab: the
+> draft (with the engine state, hand edits included) is in IndexedDB, and **Publish now puts the build back into the
+> engine first** (`buildReq('export_state')`), so "The engine lost this build" shows only when that restore fails.
+> **Two tabs, one draft:** every draft save has a `rev`; a tab only saves over the copy it last loaded or saved —
+> otherwise it writes nothing and takes the newer copy (a toast says so; `engineStale` makes the next engine call
+> load it). Other tabs hear about each save at once (BroadcastChannel `sb-draft`, and on coming back to the tab).
+> Test: `node tests/agent_tab_test.mjs`.
+
 > **Drivers who left (2026-11-22, card #1426):** one "inactive driver" test, `app/lib/inactive.js` — roster status
 > former OR Amazon offboarded (= not on Firestore `dispatch/lists.drivers`) OR `driverInfo[name].endDate` before the
 > day. The Live board hides their rows on a week (phone: a day) where they have no work, tags the ones who still

@@ -7,7 +7,7 @@
 // clashes). The solver itself never bends a rule; only these hand edits do.
 import { html } from '../preact-setup.js';
 import { useState, useEffect } from 'preact/hooks';
-import { getState, setWizard, toast } from '../store.js';
+import { getState, setState, setWizard, toast } from '../store.js';
 import { Banner, Spinner } from '../ui.js';
 import { editRequest } from '../solver-client.js';
 import { cellInfo, SHIFT_COLORS, WAVE_COLORS } from '../live/live-model.js';
@@ -30,6 +30,8 @@ const WHAT = { road: 'route', backup: 'backup' };
 // The build lives in the engine's memory, which a reload empties. After every change
 // the engine's state is saved with the draft (wizard.build.engine); a call that finds
 // the engine empty puts it back from there and tries again. Undo history doesn't survive.
+// The draft taken from another tab (store.js engineStale): the engine still holds this tab's old
+// build, so the next call puts the newer one in first.
 let restoring = null;
 export function restoreEngine() {
   const st = getState().wizard.build.engine;
@@ -37,13 +39,19 @@ export function restoreEngine() {
   if (!restoring) {
     restoring = editRequest('load_state', { state: st }).then((m) => {
       restoring = null;
-      if (m.ok) setWizard((w) => ({ build: { ...w.build, report: m.report, xlsx: m.xlsx || w.build.xlsx } }));
+      if (m.ok) {
+        setState({ engineStale: false });
+        setWizard((w) => ({ build: { ...w.build, report: m.report, xlsx: m.xlsx || w.build.xlsx } }));
+      }
       return m.ok;
     });
   }
   return restoring;
 }
 export async function buildReq(op, payload) {
+  if (getState().engineStale && !(await restoreEngine())) {
+    return { ok: false, error: { kind: 'no_state', message: 'This build came from another tab and could not be loaded into the engine.' } };
+  }
   let m = await editRequest(op, payload);
   if (!m.ok && m.error && m.error.kind === 'no_state' && await restoreEngine()) m = await editRequest(op, payload);
   return m;

@@ -1,7 +1,7 @@
 // Minimal reactive store for the wizard — no framework beyond Preact hooks.
 import { useState, useEffect } from 'preact/hooks';
 import { nextSunday, toISODate, weekNumberOf, weekLabel } from './lib/weeks.js';
-import { saveDraft, clearDraft } from './draft.js';
+import { saveDraft, clearDraft, checkDraft, onDraftSaved } from './draft.js';
 
 function freshWizard() {
   const startISO = toISODate(nextSunday());  // next week: it's built before it starts
@@ -45,6 +45,7 @@ let state = {
   requestsDay: null,               // a day (#requests/YYYY-MM-DD): the Requests page picks it, then clears this
   wizard: freshWizard(),
   toast: null,
+  engineStale: false,              // another tab's draft was taken: the engine still holds this tab's old build
 };
 
 const subs = new Set();
@@ -61,7 +62,27 @@ export function setState(patch) {
 let draftTimer = null;
 function scheduleDraftSave() {
   if (draftTimer) clearTimeout(draftTimer);
-  draftTimer = setTimeout(() => saveDraft(state.wizard), 600);
+  draftTimer = setTimeout(() => saveDraft(state.wizard).then((r) => { if (r) takeNewer(r.newer); }), 600);
+}
+
+// Another tab saved the draft since this one loaded it (an agent's build, a tab left open, 2026-11-28):
+// this tab takes that copy instead of saving its older one over it. The Build step puts the build
+// back into the engine before its next call (engineStale).
+function takeNewer(rec) {
+  if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; }
+  if (rec && rec.wizard) hydrateWizard(rec.wizard);
+  else setState({ wizard: freshWizard() });              // cleared there (Start over)
+  setState({ engineStale: true });
+  toast('This schedule was changed in another tab — showing the newer copy.', 'warn');
+}
+async function draftElsewhere() {
+  if (state.auth !== 'in') return;                       // the app loads the draft itself once signed in
+  const r = await checkDraft();
+  if (r) takeNewer(r.newer);
+}
+if (typeof document !== 'undefined') {
+  onDraftSaved(draftElsewhere);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') draftElsewhere(); });
 }
 
 // Update wizard sub-state conveniently.

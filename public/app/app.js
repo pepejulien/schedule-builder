@@ -1,8 +1,9 @@
 import { html } from './preact-setup.js';
 import { createContext } from 'preact';
 import { useEffect, useState, useContext, useRef } from 'preact/hooks';
-import { getState, setState, setWizard, useStore, startFresh, continueWizard, hydrateWizard } from './store.js';
+import { getState, setState, setWizard, useStore, startFresh, continueWizard, hydrateWizard, toast } from './store.js';
 import { checkAuth, login, logout, whoAmI, canLive } from './api.js';
+import { agentTab, AGENT_BANNER } from './agent-tab.js';
 import { loadDraft } from './draft.js';
 import { readiness } from './readiness.js';
 import { Banner, Spinner, Toast, Icon } from './ui.js';
@@ -188,7 +189,12 @@ function useNavItems() {
     settings: { on: route === 'settings', icon: 'settings', label: 'Settings', onClick: () => setState({ route: 'settings' }) },
   };
 }
-const signOut = async () => { await logout(); setState({ auth: 'out' }); };
+const signOut = async () => {
+  try { await logout(); } catch (e) { toast(e.message || String(e), 'err'); return; }   // an agent tab
+  setState({ auth: 'out' });
+};
+// the thin line on every page of an agent tab (agent-tab.js)
+const AgentBar = () => (agentTab() ? html`<div class="agentbar" role="status">${AGENT_BANNER}</div>` : '');
 const doneMark = (it) => (it.done ? html`<span class="nvok">${Icon('check', 14)}</span>` : '');
 // the red count on Requests (nothing at 0)
 const badge = (it) => (it.badge ? html`<span class="nvbadge" aria-label=${`${it.badge} to check`}>${it.badge}</span>` : '');
@@ -308,12 +314,12 @@ export function App() {
   }, []);
 
   if (auth === 'unknown') {
-    return html`<div class="center" style="margin-top:20vh"><${Spinner}/> Loading…</div>`;
+    return html`<${AgentBar}/><div class="center" style="margin-top:20vh"><${Spinner}/> Loading…</div>`;
   }
-  if (auth === 'out') return html`<${Login}/><${Toast} toast=${toastVal}/>`;
+  if (auth === 'out') return html`<${AgentBar}/><${Login}/><${Toast} toast=${toastVal}/>`;
   // Firebase: signed in, but this login doesn't include the Schedule Builder
   if (auth === 'no-app') {
-    return html`<div class="login card">
+    return html`<${AgentBar}/><div class="login card">
       <img src="assets/logo.png" alt="" class="login-logo" />
       <h2>Schedule Builder</h2>
       <p class="hint">Your login doesn't include the Schedule Builder. Ask Jose if you need it.</p>
@@ -333,6 +339,7 @@ export function App() {
   // (the top bar stays in the page for the phone layout; CSS hides it from 1001px up)
   const wide = route === 'live';
   return html`
+    <${AgentBar}/>
     <div class=${'layout' + (wide ? ' lv-wide' : '')}>
       ${wide ? '' : html`<${Sidebar}/>`}
       <div class="maincol">

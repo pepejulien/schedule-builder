@@ -1,3 +1,4 @@
+import './agent-tab.js';          // first: an agent tab (?agent=hq) is known before anything renders
 import { html, render } from './preact-setup.js';
 import { App } from './app.js';
 import { rosterHashDate, startRosterPage } from './roster-send.js';
