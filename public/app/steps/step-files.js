@@ -21,6 +21,7 @@ import { demandFromPrevSchedule } from '../lib/demand-prefill.js';
 import { liveAvailability, missingActive, withExtraDrivers } from '../lib/live-availability.js';
 import { goneForWeek, lastDaysInWeek } from '../lib/inactive.js';
 import { EXACT_MIN } from '../lib/config-assemble.js';
+import { availabilityFromPrefs, priorFromLive, withActiveRoster } from '../lib/week-inputs.js';
 
 function DayCell({ cell }) {
   if (!cell || !cell.kind) return html`<td></td>`;
@@ -123,16 +124,10 @@ export function StepFiles() {
   // leaves someone out. The cloud's list is read after the file is in, so a slow read never holds
   // the drop up; a file swapped meanwhile is left alone.
   async function addActive(av, weekISO) {
-    if (!canActiveRoster() || !av) return;
-    const active = await activeListOnce();
-    const extra = missingActive(av.rosterNames, active, weekISO);
-    // and the ones in the file who left the company (2026-11-22, lib/inactive.js): left out of the build
-    const leftOut = goneForWeek(av.rosterNames, active, weekISO);
-    // last day inside the week (2026-11-22, card #1733): the days after it become hard days off in the build
-    const leftAfter = lastDaysInWeek([...av.rosterNames, ...extra.map((x) => x.name)], active, weekISO);
-    if (!extra.length && !leftOut.length && !Object.keys(leftAfter).length) return;
-    setWizard((w) => (w.availability && w.availability.bytes === av.bytes
-      ? { availability: { ...withExtraDrivers(w.availability, extra, weekISO), leftOut, leftAfter } } : {}));
+    // shared with the cloud builder (lib/week-inputs.js withActiveRoster)
+    const next = await withActiveRoster(av, weekISO);
+    if (!next) return;
+    setWizard((w) => (w.availability && w.availability.bytes === av.bytes ? { availability: next } : {}));
   }
   const leaveOut = (name) => setWizard((w) => ({ availability: withExtraDrivers(w.availability,
     (w.availability.extraDrivers || []).filter((x) => x.name !== name), week.startISO) }));
@@ -145,10 +140,9 @@ export function StepFiles() {
     const wk = week.startISO;
     if (own) { setBusy(true); setErr(''); }
     try {
-      const a = await liveAvailability(wk);
+      const a = await availabilityFromPrefs({ ...week, startISO: wk });   // lib/week-inputs.js (shared with the cloud)
       // no shifts in it to copy: "Copy Amazon's schedule exactly" can't apply to this availability
-      setWizard((w) => ({ availability: { ...a, source: 'live', weekISO: wk,
-        fileName: `${week.label || 'Next week'} — from Driver preferences + the Live board` },
+      setWizard((w) => ({ availability: a,
         ...(w.advanced && w.advanced.exact_copy ? { advanced: { ...w.advanced, exact_copy: false } } : {}) }));
       warmup();
       return true;
@@ -167,19 +161,9 @@ export function StepFiles() {
     const prev = prevISO(wk);
     if (own) { setBusy(true); setErr(''); }
     try {
-      const d = await liveWeek(prev);
-      if (!d) { setErr(`The week before ${week.label || 'this one'} (starting ${prev}) isn't on the Live board — drop its schedule file instead.`); return false; }
-      await loadEngine(prev, d.engine, 'hist');
-      const m = await editRequest('export_xlsx', {}, 'hist');
-      if (!m.ok || !m.xlsx) throw new Error(m.error ? m.error.message : 'no workbook came back');
-      const patch = { priorWeek: { bytes: m.xlsx, source: 'upload', weekISO: wk, fileName: `${d.meta.label} — from the Live board` } };
-      const empty = !Object.values(demand || {}).some((rows) => (rows || []).some((r) => (parseInt(r.count, 10) || 0) > 0));
-      if (empty) {
-        try {
-          const dem = demandFromPrevSchedule(m.xlsx);
-          if (Object.keys(dem).length) { patch.demand = dem; toast("Route counts pre-filled from the current week's schedule"); }
-        } catch { /* fill by hand */ }
-      }
+      const patch = await priorFromLive({ ...week, startISO: wk }, demand);   // lib/week-inputs.js (shared with the cloud)
+      if (patch.missing) { setErr(`The week before ${week.label || 'this one'} (starting ${prev}) isn't on the Live board — drop its schedule file instead.`); return false; }
+      if (patch.demand) toast("Route counts pre-filled from the current week's schedule");
       setWizard(patch);
       return true;
     } catch (e) {

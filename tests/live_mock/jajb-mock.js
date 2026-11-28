@@ -218,6 +218,27 @@
       }
       return writeWeek(week, w, name);
     },
+    // saved drafts (schedule_drafts, 2026-11-28): localStorage 'jajbmock:drafts' {week: {meta, wizard, engine}}.
+    // __mock.putDraft(week, {...}) plays the Compass agent saving one.
+    scheduleDrafts: async (n) => Object.values(get('drafts') || {}).map((d) => d.meta).sort((a, b) => (a.week < b.week ? 1 : -1)).slice(0, n || 12),
+    watchScheduleDraft: (week, cb) => listen('drafts/' + week, () => { const d = (get('drafts') || {})[week]; return d ? d.meta : null; }, cb),
+    scheduleDraftData: async (week) => { await delay(LAT || 40); return (get('drafts') || {})[week] || null; },
+    saveScheduleDraft: async (week, d) => {
+      count('saveScheduleDraft');
+      await delay(LAT || 60);
+      const all = get('drafts') || {};
+      const rev = all[week] ? all[week].meta.rev : 0;
+      if (d.expectRev != null && rev !== d.expectRev) {
+        const by = all[week] ? all[week].meta.by : '';
+        const e = new Error(all[week] ? (by || 'Someone') + ' saved a newer draft of this week.' : "This week's draft was deleted.");
+        e.code = 'conflict'; e.by = by; throw e;
+      }
+      all[week] = { meta: { week, label: d.label || '', num: parseInt(d.num, 10) || 0, rev: rev + 1, by: name, at: now(),
+        source: 'page', summary: d.summary || {}, note: d.note || '' }, wizard: d.wizard, engine: d.engine };
+      put('drafts', all); fire();
+      return rev + 1;
+    },
+    deleteScheduleDraft: async (week) => { const all = get('drafts') || {}; delete all[week]; put('drafts', all); fire(); },
     // Route Tracker's clock-outs: actual_hours/{week} from localStorage 'jajbmock:actual/{week}';
     // schedule_weeks/{week}[/data/summary|engine] like Firestore ({json, rev} for the data docs)
     watch: (path, cb) => listen(path, () => readPath(path), cb),
@@ -459,6 +480,7 @@
       },
       failApplyNext: (text) => { failApply = text || 'The Live schedule said no.'; },
       get,
+      putDraft: (week, d) => { const all = get('drafts') || {}; all[week] = d; put('drafts', all); fire(); },
       reset: () => { Object.keys(localStorage).filter((k) => k.startsWith(K)).forEach((k) => localStorage.removeItem(k)); },
     },
   };

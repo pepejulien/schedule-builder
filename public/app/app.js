@@ -17,6 +17,7 @@ import { Settings } from './settings.js';
 import { LiveBoard } from './live/live-board.js';
 import { Requests, useConflictCount } from './live/requests.js';
 import { Drivers } from './drivers.js';
+import { HubDraftBar } from './hub-draft-ui.js';
 
 // A step rendered INSIDE another step hides its own Back/Next bar.
 export const Embedded = createContext(false);
@@ -339,7 +340,7 @@ export function App() {
         ${wide ? html`<${TopNav}/>` : ''}
         <${TopBar}/>
         <${MobileSteps}/>
-        <main>${body}</main>
+        <main>${route !== 'settings' ? html`<${HubDraftBar}/>` : ''}${body}</main>
       </div>
       <${Toast} toast=${toastVal}/>
     </div>`;

@@ -215,6 +215,16 @@ export const watchLiveLog = (weekISO, cb) => window.JAJB.watchScheduleLog(weekIS
 export const saveLiveWeek = (weekISO, w) => window.JAJB.saveScheduleWeek(weekISO, w);
 export const deleteLiveWeek = (weekISO) => window.JAJB.deleteScheduleWeek(weekISO);
 // comments on shifts (2026-10-07): {"<ISO day>|<name>": {name, day, text, by, at}}
+// Saved drafts in the Hub (2026-11-28): a built week not published yet — schedule_drafts/{weekStart} through jajb.js
+// (scheduleDrafts / watchScheduleDraft / scheduleDraftData / saveScheduleDraft / deleteScheduleDraft). An older
+// jajb.js has none: canDrafts() is false and the builder keeps its draft in this browser only, as before.
+export const canDrafts = () => onFirebase() && typeof window.JAJB.saveScheduleDraft === 'function';
+export const listDrafts = (n) => window.JAJB.scheduleDrafts(n);
+export const watchDraft = (weekISO, cb) => (canDrafts() ? window.JAJB.watchScheduleDraft(weekISO, cb) : (cb(null), () => {}));
+export const draftData = (weekISO) => window.JAJB.scheduleDraftData(weekISO);
+export const saveDraftHub = (weekISO, d) => window.JAJB.saveScheduleDraft(weekISO, d);
+export const deleteDraftHub = (weekISO) => window.JAJB.deleteScheduleDraft(weekISO);
+
 export const watchLiveNotes = (weekISO, cb) => (window.JAJB.watchScheduleNotes
   ? window.JAJB.watchScheduleNotes(weekISO, cb) : (cb({}), () => {}));
 export const saveLiveNote = (weekISO, name, day, text) => window.JAJB.saveScheduleNote(weekISO, name, day, text);

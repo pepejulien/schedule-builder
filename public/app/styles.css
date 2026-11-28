@@ -1022,3 +1022,8 @@ button.rq-cell.blocked { background: repeating-linear-gradient(135deg, #f1f2f5 0
 .be-grid td.be-src { outline: 3px solid var(--orange); outline-offset: -3px; }
 .be-adddrv { border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; }
 .cand-why.locked { color: var(--muted); }
+
+/* a draft of this week saved in the Hub (hub-draft-ui.js, 2026-11-28) */
+.hubdraft { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  border-left: 4px solid var(--accent); margin-bottom: 14px; }
+.hubdraft .row { flex-wrap: nowrap; }
