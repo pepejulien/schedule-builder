@@ -1502,14 +1502,15 @@ function Board() {
   // POTENTIAL hours go over the 7-day max: the real hours of days already worked (backup days that
   // stayed backups, call-outs = 0) plus every backup day still ahead counted as a full route - the
   // same "if sent out" number the Max 7d column shows.
-  const maxH7 = lim.max_7day_hours || 60;
+  // Jose 2026-11-28: the line is 56h (a warning margin under the 60h hard limit)
+  const shakeH7 = lim.shake_7day_hours || 56;
   const potential7 = (x) => { const ifs = max7IfSent(x, view.days, today, lim); return ifs != null ? ifs : Number(x.max7 ?? 0); };
   // a lock filed under a renamed driver's old name shows on their row (#1714, read-only)
   const locksNow = renameLocks(locks, idsOf);
   const risks = Object.fromEntries(viewRT.drivers.map((x) => {
     const hours = overRisk(x, view.days, today, lim);
     const run0 = runRisk(x, view.days, today, lim);
-    const run = run0 && potential7(x) > maxH7 + 0.005 ? run0 : null;
+    const run = run0 && potential7(x) > shakeH7 + 0.005 ? run0 : null;
     if (hours) hours.backupH = lim.backup_hours || 2;
     // out today with room under the max day: the "Today:" RTS line even when no limit breaks (2026-10-10)
     const now = openTodayRisk(x, view.days, today, lim, nowMs);
@@ -1727,9 +1728,10 @@ function Board() {
       </div>
       ${pop && risks[pop.name] && riskBy[pop.name] ? html`<div class="lv-pop" style=${`left:${pop.left}px;` + (pop.up != null
         ? `top:${pop.up}px;transform:translateY(-100%)` : `top:${pop.top}px`)}><${RiskInfo} d=${riskBy[pop.name]} risk=${risks[pop.name]} iso=${pop.iso} /></div>` : ''}
-      <p class="hint lv-deskonly">A shaking day would put that driver over ${max7Lim}h in 7 days — counting the real hours of days
-        already worked and every backup day still ahead as a full route ("if sent out") — hover it to see why and how to fix it.
-        A ${maxD7 + 1}th day in 7 alone doesn't shake while those hours stay at ${max7Lim}h or under (the Days column still shows it in orange).
+      <p class="hint lv-deskonly">A shaking day is over ${max7Lim}h in 7 days, or a ${maxD7 + 1}th day in 7 where that driver could go over
+        ${shakeH7}h in 7 days — counting the real hours of days already worked and every backup day still ahead as a full route
+        ("if sent out") — hover it to see why and how to fix it.
+        A ${maxD7 + 1}th day in 7 alone doesn't shake while those hours stay at ${shakeH7}h or under (the Days column still shows it in orange).
         Orange = at or near a limit, red = over it.
         Locked: 12h in a day, ${max7Lim}h in any 7 days, 7 days worked in 7. A ${maxD7 + 1}th day in 7 (last week counts)
         or overtime goes through after a pop-up.</p>

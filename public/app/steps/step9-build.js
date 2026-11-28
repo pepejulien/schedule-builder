@@ -148,7 +148,7 @@ export function LimitConfirm({ req, onCancel, onConfirm }) {
       <h3>⚠ ${six ? `${req.name} will be scheduled for a 6-day` : `${req.name} goes over the usual limits`}</h3>
       <p>Giving ${first} ${what} on <b>${req.day}</b> means:</p>
       <ul>${req.limits.map((l) => html`<li><b>${l.replace(/^(6-day|overtime): /, '')}</b></li>`)}</ul>
-      ${six ? html`<p class="hint">If ${first}'s hours could go over 60h in 7 days (real hours so far, and any backup day
+      ${six ? html`<p class="hint">If ${first}'s hours could go over 56h in 7 days (real hours so far, and any backup day
         ahead counted as a full route), ${first}'s days will <b>shake on the Live board</b> until it's fixed — the card shows how:
         a day off, a day made a backup, or every route day kept under a set number of hours (with clock-out times).
         The Vehicle Assigner still flags the 6th day.</p>` : ''}
