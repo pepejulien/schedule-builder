@@ -154,14 +154,14 @@ function RiskInfo({ d, risk, iso }) {
       d.notScheduled ? '✓ = already worked. Not on the schedule — fix it in Route Tracker or add them to the schedule.' : undefined) }} /></div>`;
 }
 
-function Block({ v, route, bk, left }) {
+function Block({ v, route, bk, left, why }) {
   // left the company (2026-10-09): the shift they had, border only — the slot is open to cover
   if (left) {
     const w = cellInfo(left);
     return html`<div class="lv-blk b-left" style=${`border-color:${w.bg || SHIFT_COLORS.other}`}
       title=${`Left the company — was ${left}. The slot is open.`}><span>${w.top || left}</span><small>${w.sub ? w.sub + ' · ' : ''}Left</small></div>`;
   }
-  const c = cellInfo(v);
+  const c = cellInfo(v, why);      // why: asked off vs a preference (2026-11-27)
   const rtTitle = route ? `On route ${route} (Route Tracker)` : 'On a route (Route Tracker)';
   // Unavailable / a mark with a route in Route Tracker: keep the call-off visible, plus a small
   // striped "Route" strip on the right. The mismatch card explains it. (Jose 2026-10-08)
@@ -184,7 +184,7 @@ function Block({ v, route, bk, left }) {
       title="Backup in Route Tracker — the schedule will add it"><span>Backup</span><small>Route Tracker</small></div>`;
   }
   if (c.kind === 'empty') return '';
-  return html`<div class=${'lv-blk b-' + c.kind} style=${c.bg ? `background:${c.bg}` : ''}>
+  return html`<div class=${'lv-blk b-' + c.kind} style=${c.bg ? `background:${c.bg}` : ''} title=${c.title || undefined}>
     <span>${c.top}</span>${c.sub ? html`<small>${c.sub}</small>` : ''}</div>`;
 }
 
@@ -419,7 +419,7 @@ function CellMenu({ d, day, info, mark, busy, onClose, act, opt, fills, view, ri
           <div class="dm-date">${date}</div>
         </div>
         <div class="dm-now">${gone && mark.was ? html`<${Block} left=${mark.was} />`
-          : kind === 'empty' && route == null ? html`<span class="muted">${gone ? 'Left the company' : 'Not scheduled'}</span>` : html`<${Block} v=${v} route=${route} />`}</div>
+          : kind === 'empty' && route == null ? html`<span class="muted">${gone ? 'Left the company' : 'Not scheduled'}</span>` : html`<${Block} v=${v} route=${route} why=${(d.unav_why || {})[day]} />`}</div>
         <button class="dm-x" aria-label="Close" onClick=${onClose}>×</button>
       </div>
 
@@ -1663,7 +1663,7 @@ function Board() {
                     title=${hot ? undefined : onRoute + (note ? `💬 ${note.text} — ${note.by || ''}\n` : '') + (c.partner ? `${v} — ${c.kind === 'trainer' ? 'training' : 'trainer'}: ${c.partner}` : v || (x.notScheduled ? 'Not on the schedule' : dd.open ? 'Not scheduled — click for options' : 'Closed'))}
                     onMouseEnter=${hot ? (e) => showPop(e, x.name, dd.date) : undefined}
                     onMouseLeave=${hot ? () => setPop(null) : undefined}
-                    onClick=${!x.notScheduled && (dd.open || note) ? () => { setPop(null); setCell({ name: x.name, day: dd.day }); } : undefined}><${Block} v=${v} route=${route} bk=${rtBk} left=${leftWas} />${
+                    onClick=${!x.notScheduled && (dd.open || note) ? () => { setPop(null); setCell({ name: x.name, day: dd.day }); } : undefined}><${Block} v=${v} route=${route} bk=${rtBk} left=${leftWas} why=${(x.unav_why || {})[dd.day]} />${
                       note ? html`<span class="lv-notedot" aria-label="Has a comment">💬</span>` : ''}${
                       late ? html`<span class="lv-notedot" style="right:auto;left:2px" title=${'Late — ' + late.time} aria-label="Late arrival">⏰</span>` : ''}${
                       lk ? html`<span class="lv-notedot lk-pub" title=${lockTip(lk)} aria-label=${lockTip(lk)}>🔒</span>` : ''}</td>`;
@@ -1686,7 +1686,8 @@ function Board() {
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.trainer}`}>Trainer</span>
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.disp}`}>Dispatch</span>
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.meet}`}>Meeting</span>
-        <span class="lv-sw" style=${`background:${SHIFT_COLORS.off}`}>Unavailable</span>
+        <span class="lv-sw" style=${`background:${SHIFT_COLORS.off}`} title="Asked for this day off (a request). Older weeks without the reason show Unavailable.">Asked off</span>
+        <span class="lv-sw" style=${`background:${SHIFT_COLORS.pref}`} title="A standing preference: a weekday they can't work, an off weekend">Prefers off</span>
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.mark}`}>Called out / No-show</span>
         <span class="lv-sw" style="background:transparent;border:2px solid #9aa3b2" title="Their shift after they left the company — the slot is open">Left the company</span>
         <span class="lv-sw lv-sw-route">Has a route (Route Tracker)</span>

@@ -326,9 +326,9 @@ export function TradeModal({ name, day, onClose, onDone }) {
 
 // ---- one driver, one day: every choice ----------------------------------------------
 function Block({ v, why }) {
-  const c = cellInfo(v);
+  const c = cellInfo(v, why);
   if (c.kind === 'empty') return '';
-  return html`<div class=${'lv-blk b-' + c.kind} style=${c.bg ? `background:${c.bg}` : ''} title=${why || undefined}>
+  return html`<div class=${'lv-blk b-' + c.kind} style=${c.bg ? `background:${c.bg}` : ''} title=${c.title || undefined}>
     <span>${c.top}</span>${c.sub ? html`<small>${c.sub}</small>` : ''}</div>`;
 }
 
@@ -373,7 +373,7 @@ export function DayMenu({ d, info, r, busy, onClose, act }) {
     <div class="edit-modal card daymodal" role="dialog" aria-label=${`${d.name}, ${longDate(info.date)}`}>
       <div class="dm-head">
         <div class="dm-who"><div class="dm-name">${d.name}</div><div class="dm-date">${longDate(info.date)}</div></div>
-        <div class="dm-now">${c.kind === 'empty' ? html`<span class="muted">Not scheduled</span>` : html`<${Block} v=${v} />`}</div>
+        <div class="dm-now">${c.kind === 'empty' ? html`<span class="muted">Not scheduled</span>` : html`<${Block} v=${v} why=${why} />`}</div>
         <button class="dm-x" aria-label="Close" onClick=${onClose}>×</button>
       </div>
       <div class="dm-stats">
@@ -523,8 +523,8 @@ export function WeekGrid({ r, cov, busy, moving, cands, onCell, onName, onTake, 
                 const lk = (lockAt[d.name] || {})[x.day];
                 const ls = lk ? lockState(lk) : null;
                 return html`<td class=${'lv-cell k-' + k + (x.open ? '' : ' closed') + (isSrc && moving.day === x.day ? ' be-src' : '')}
-                  title=${(ls ? `🔒 ${ls.text}${lk.note ? ' — ' + lk.note : ''}\n` : '') + (v ? (k === 'off' && why ? `${v} — ${why}` : v) : x.open ? 'Not scheduled — click for options' : 'Closed')}
-                  onClick=${x.open && !moving ? () => onCell(d.name, x.day) : undefined}><${Block} v=${v} />${
+                  title=${(ls ? `🔒 ${ls.text}${lk.note ? ' — ' + lk.note : ''}\n` : '') + (v ? (k === 'off' && why ? (cellInfo(v, why).title || `${v} — ${why}`) : v) : x.open ? 'Not scheduled — click for options' : 'Closed')}
+                  onClick=${x.open && !moving ? () => onCell(d.name, x.day) : undefined}><${Block} v=${v} why=${why} />${
                     ls ? html`<${LockMark} st=${ls} />` : ''}</td>`;
               })}
               <td class=${'lv-stat' + (nd > (lim.max_worked_days || 5) ? ' lv-warn' : '')}>${nd}</td>
@@ -537,7 +537,8 @@ export function WeekGrid({ r, cov, busy, moving, cands, onCell, onName, onTake, 
     <div class="lv-legend">
       ${Object.entries(WAVE_COLORS).map(([w, bg]) => html`<span class="lv-sw" style=${`background:${bg}`}>${w}</span>`)}
       <span class="lv-sw" style=${`background:${SHIFT_COLORS.trainer}`}>Trainer</span>
-      <span class="lv-sw" style=${`background:${SHIFT_COLORS.off}`}>Unavailable</span>
+      <span class="lv-sw" style=${`background:${SHIFT_COLORS.off}`} title="Asked for this day off (a request)">Asked off</span>
+      <span class="lv-sw" style=${`background:${SHIFT_COLORS.pref}`} title="A standing preference: a weekday they can't work, an off weekend">Prefers off</span>
       ${(r.locks || []).length ? html`<span class="muted">🔒 locked day (set on the Live board)</span>` : ''}
       <span class="muted">Click any day to change it · click a name to give that driver a shift</span>
     </div>

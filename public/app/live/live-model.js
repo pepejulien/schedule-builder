@@ -69,7 +69,8 @@ export function sundayOf(iso) {
 const DRIVER_KEYS = ['name', 'cls', 'target', 'hours', 'streak', 'road_days', 'backup_days',
   'helper_days', 'dispatch_days', 'meeting_days', 'unavailable', 'cells', 'worked_dates',
   'day_hours', 'clock_hours', 'max7', 'act_dates', 'tid',   // tid: Route Tracker match (Jose 2026-10-08)
-  'left'];   // left: the first day they don't work any more - left the company (2026-10-09)
+  'left',    // left: the first day they don't work any more - left the company (2026-10-09)
+  'unav_why'];   // why each Unavailable day is off: asked off vs a standing preference (2026-11-27)
 
 export function summaryFromReport(r, meta) {
   const chk = r.check || {};
@@ -213,12 +214,28 @@ export async function saveWeek({ slot = 'live', weekISO, meta, report, expectRev
 // Amazon's own shift colors (logistics.amazon.com scheduling, 2026-10-06).
 export const WAVE_COLORS = { '10:05': '#B5EBF3', '10:25': '#FCDE4D', '10:45': '#FFB5CA', '11:05': '#78D9CF', '11:25': '#FCDE4D' };
 export const SHIFT_COLORS = { trainer: '#FFA28A', disp: '#C3EB5E', meet: '#E9C6E4', off: '#D5DBDB',
-  mark: 'rgba(255,121,121,.73)', other: '#DCE3F0' };
+  pref: '#EDF0F2', mark: 'rgba(255,121,121,.73)', other: '#DCE3F0' };
 const waveColor = (w) => WAVE_COLORS[w] || SHIFT_COLORS.other;
+
+// Why an Unavailable day is off (Jose 2026-11-27): a day off the driver ASKED for (a request)
+// reads "Asked off"; a standing preference (days they can't work, off weekend, every other day)
+// reads "Prefers off" in a lighter grey. Anything else (no reason known, left, not hired yet)
+// stays "Unavailable". Display only - the schedule treats them all the same.
+const PREF_WHY = new Set(['days', 'weekend', 'altday']);
+export function offLabel(why) {
+  if (why === 'timeoff') return { top: 'Asked off', bg: SHIFT_COLORS.off, title: 'Asked for this day off (a request)' };
+  if (PREF_WHY.has(why)) {
+    const t = why === 'weekend' ? 'Off weekend (preference)' : why === 'altday' ? 'Every-other-day pattern (preference)'
+      : "Can't work this day of the week (preference)";
+    return { top: 'Prefers off', bg: SHIFT_COLORS.pref, title: t };
+  }
+  return null;
+}
 
 // One grid cell as Amazon draws it: {kind, top, sub, bg, partner}.
 // kind: road | bk | trainee | trainer | disp | meet | off | mark | empty
-export function cellInfo(v) {
+// why: the driver's unav_why for that day (optional) - only changes how an off day reads.
+export function cellInfo(v, why) {
   const s = String(v || '');
   if (!s) return { kind: 'empty', top: '', sub: '' };
   const m = s.match(/^(\d{1,2}:\d{2}) ([AP]M)/);
@@ -232,7 +249,11 @@ export function cellInfo(v) {
   if (/TRAIN drives/.test(s)) return { kind: 'trainee', top: time, sub: 'Trainee', partner, bg: waveColor(wave) };
   if (/Backup/.test(s)) return { kind: 'bk', top: time || 'Backup', sub: time ? 'Backup' : '', bg: waveColor(wave) };
   if (wave) return { kind: 'road', top: time, sub: '', bg: waveColor(wave) };
-  if (s === 'Unavailable') return { kind: 'off', top: 'Unavailable', sub: '', bg: SHIFT_COLORS.off };
+  if (s === 'Unavailable') {
+    const o = offLabel(why);
+    return o ? { kind: 'off', top: o.top, sub: '', bg: o.bg, title: o.title }
+      : { kind: 'off', top: 'Unavailable', sub: '', bg: SHIFT_COLORS.off };
+  }
   if (s === 'Dispatch') return { kind: 'disp', top: 'Dispatch', sub: '', bg: SHIFT_COLORS.disp };
   return { kind: 'meet', top: s, sub: '', bg: SHIFT_COLORS.meet };
 }
