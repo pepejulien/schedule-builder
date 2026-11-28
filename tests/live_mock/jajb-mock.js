@@ -168,7 +168,7 @@
   window.JAJB = {
     ready: Promise.resolve(),
     user: () => ({ email: 'test@example.com' }),
-    me: () => ({ name, active: true, apps: { schedule: true } }),
+    me: () => ({ name, active: true, apps: { schedule: true, compass: params.get('nocompass') !== '1' } }),
     waitMe: () => Promise.resolve(),
     has: (a) => !(a === 'drivers' && params.get('nodrivers') === '1'),
     signOut: async () => {},
@@ -218,6 +218,34 @@
       }
       return writeWeek(week, w, name);
     },
+    // 🧭 Compass's chat (2026-11-28): a fake hub_agent for the shared agent chat — a stream with one answer and an
+    // open-draft card; ask echoes; everything else answers empty. localStorage 'jajbmock:compass' keeps the turns.
+    isOwner: () => params.get('owner') === '1',
+    agentCall: async (agent, op, data) => {
+      await delay(LAT || 120);
+      const NL = String.fromCharCode(10);
+      const st = get('compass') || { turns: [{ role: 'assistant', text: 'Week 49 is built and waiting on the **Build page** — open it, review, and press Publish.' + NL + '- Routes: 268 of 272' + NL + '- Thu: 4 short', at: now(), verdict: 'needs_ok', cards: ['c1'], quick_replies: ['Fix Thursday by hand', 'Rebuild on 6-day rules'] }],
+        cards: [{ id: 'c1', action: 'open-draft', label: 'Open Week 49 on the Build page', status: 'open', payload: { week: '2026-11-29' }, why: 'Review and publish', kind: 'action' }] };
+      const th = { id: 't1', title: 'Week 49', updated: now(), turns: st.turns, cards: st.cards };
+      if (op === 'stream') return { threads: [th], older: 0 };
+      if (op === 'thread') return th;
+      if (op === 'threads') return { threads: [{ id: 't1', title: 'Week 49', updated: now(), unread: false }] };
+      if (op === 'cards') return { cards: st.cards };
+      if (op === 'card') { const c = st.cards.find((x) => x.id === data.id); if (c) c.status = data.status; put('compass', st); return { ok: true }; }
+      if (op === 'ask') {
+        st.turns.push({ role: 'user', text: data.text, at: now() }, { role: 'assistant', text: 'Got it: ' + data.text, at: now(), verdict: 'done' });
+        put('compass', st); return { thread: 't1', reply: 'Got it', verdict: 'done', cards: [] };
+      }
+      if (op === 'tour_get') return { tour: null };
+      if (op === 'push_status') return { on: false };
+      if (op === 'batch') return {};
+      return {};
+    },
+    uploadApp: async (agent, blob, name) => `uploads/test/app/${agent}/${name}`,
+    appFileUrl: async () => '',
+    appPushState: async () => ({ state: 'off' }),
+    appPushOn: async () => {}, appPushOff: async () => {},
+    addIdea: async () => {},
     // saved drafts (schedule_drafts, 2026-11-28): localStorage 'jajbmock:drafts' {week: {meta, wizard, engine}}.
     // __mock.putDraft(week, {...}) plays the Compass agent saving one.
     scheduleDrafts: async (n) => Object.values(get('drafts') || {}).map((d) => d.meta).sort((a, b) => (a.week < b.week ? 1 : -1)).slice(0, n || 12),

@@ -299,6 +299,8 @@ export function App() {
       if (ok === true) {
         const d = await loadDraft();
         if (d && d.wizard) hydrateWizard(d.wizard);
+        // 🧭 Compass, the scheduling agent (2026-11-28): the shared Hub agent chat, for logins that have it
+        import('./compass.js').then((m) => m.mountCompass()).catch(() => { /* no agent on this site */ });
       }
       setState({ auth: ok === 'no-app' ? 'no-app' : ok ? 'in' : 'out', ...(ok === true ? takeHash() || {} : {}) });
     });
