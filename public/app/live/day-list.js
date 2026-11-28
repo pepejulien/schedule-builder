@@ -6,7 +6,8 @@ import { cellInfo, WAVE_COLORS, SHIFT_COLORS } from './live-model.js';
 import { parseISODate } from '../lib/weeks.js';
 import { headCounts } from './offers-model.js';
 import { lockOf, lockTip } from '../lib/locks.js';
-import { isWorkCell, leftTip } from '../lib/inactive.js';
+import { isWorkCell, leftTip, openLeftShift } from '../lib/inactive.js';
+import { leftKeys, newLeftKeys } from './left-hide.js';
 
 // "10:05 AM" < "10:25 AM" < "1:05 PM"
 const waveMins = (w) => { const m = String(w).match(/(\d{1,2}):(\d{2}) ([AP]M)/); if (!m) return 9999;
@@ -39,7 +40,8 @@ export function DayPills({ view, day, today, onPick, dot }) {
 // goneOn(x, ISO) (2026-11-22): left the company that day — hidden when they have no work that day
 // (unless showGone), else tagged Left so the shift gets covered
 export function DayList({ view, viewRT, day, match, searching, Block, subLine, routeFor, bkFor, markOf, notes, lates, locks, risks,
-  ready, busy, onCell, onCounts, onFind, strip, onPost, offerLine, goneOn = () => false, showGone = false }) {
+  ready, busy, onCell, onCounts, onFind, strip, onPost, offerLine, goneOn = () => false, showGone = false,
+  today = '', leftHide = null, onLeftHide = null, leftAll = [] }) {
   const dd = view.days.find((x) => x.day === day) || view.days[0];
   const date = parseISODate(dd.date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
   const g = { wave: {}, bk: [], trainer: [], other: [], rt: [], out: [], left: [], off: [], free: [] };
@@ -50,8 +52,9 @@ export function DayList({ view, viewRT, day, match, searching, Block, subLine, r
     const route = routeFor(x.name, dd.date);
     const rtBk = c.kind === 'empty' && route == null ? bkFor(x.name, dd.date) : undefined;
     const lm = x.left ? markOf(x.name, dd.day) : null;
-    const left = lm && lm.kind === 'left' && lm.was ? lm.was : null;
     const gone = goneOn(x, dd.date);
+    // the shift they left, only while it's still open from today on (card #3195); past / covered = like any gone driver
+    const left = lm && lm.kind === 'left' && lm.was && gone && openLeftShift(v, lm.was, dd, today) ? lm.was : null;
     if (gone && !showGone && !isWorkCell(v) && route == null && rtBk == null && !left) continue;
     const r = { x, v, c, route, rtBk, left, gone };
     if (x.notScheduled) { if (route != null) g.rt.push(r); continue; }
@@ -121,7 +124,17 @@ export function DayList({ view, viewRT, day, match, searching, Block, subLine, r
       ${openR ? html`<button class="small" onClick=${() => onFind(dd.day, 'road')}>${openR} route${openR === 1 ? '' : 's'} open — find someone</button>` : ''}
       ${openB ? html`<button class="small" onClick=${() => onFind(dd.day, 'backup')}>${openB} backup${openB === 1 ? '' : 's'} open — find someone</button>` : ''}
     </div>` : ''}
-    ${section('left', 'Left the company — shift to cover', g.left, byName)}
+    ${(() => {   // Hide / Show (left-hide.js, the same saved value as the week grid's box)
+      if (!g.left.length) return '';
+      const hid = !!(leftHide && leftHide.hidden), now = leftKeys(g.left.map((r) => ({ name: r.x.name, date: dd.date })));
+      const nNew = newLeftKeys(leftHide, now).length;
+      const tog = onLeftHide ? html`<button class="link small lv-lefttog" aria-expanded=${!hid} data-spark="left-hide"
+        onClick=${() => onLeftHide(hid ? { hidden: false, keys: [] } : { hidden: true, keys: [...leftAll, ...now] })}>${hid ? 'Show ▸' : 'Hide ▾'}</button>` : '';
+      const head = html`${hid ? `Left the company — ${g.left.length} shift${g.left.length === 1 ? '' : 's'} to cover` : 'Left the company — shift to cover'}${
+        hid && nNew ? html` <span class="chip lv-leftnew" title="Shifts to cover that came up since you hid this">+${nNew} new</span>` : ''}`;
+      if (hid) return html`<div class="lvd-sec" key="left"><div class="lvd-head">${head}${tog}</div></div>`;
+      return section('left', head, g.left, byName, { right: html`<span class="lvd-n">${g.left.length}</span>${tog}` });
+    })()}
     ${waves.map((w) => {
       const rows = g.wave[w] || [];
       const want = (dd.waves || {})[w] || 0;

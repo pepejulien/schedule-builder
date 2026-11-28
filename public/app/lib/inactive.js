@@ -63,6 +63,20 @@ export function isWorkCell(v) {
   return !!s && s !== 'Unavailable' && !/^(Called out|No-show|Day off)$/.test(s);
 }
 
-export const leftTip = (g) => (g && g.why === 'end' ? `Left the company (last day ${g.endDate}) — give this shift to someone else`
+// A shift a driver who left still leaves to cover (2026-11-28, card #3195): a day from today on, and either
+//   * the shift the board's "left the company" took off (leftWas, the mark's `was`) while that day is still short —
+//     a backup: backup_filled < backup, else routes_filled < routes (someone given it = covered), or
+//   * a shift still on the schedule under them (a work cell): they won't come, so it is open as long as it's there.
+// Past days never count. The caller passes only the days the driver is gone on.  (pure)
+// dd = a view day {date, routes, routes_filled, backup, backup_filled}
+export function openLeftShift(cellValue, leftWas, dd, todayISO) {
+  if (!dd || !dd.date || (todayISO && dd.date < todayISO)) return false;
+  if (isWorkCell(cellValue)) return true;
+  if (!leftWas) return false;
+  return /backup/i.test(String(leftWas)) ? (Number(dd.backup_filled) || 0) < (Number(dd.backup) || 0)
+    : (Number(dd.routes_filled) || 0) < (Number(dd.routes) || 0);
+}
+
+export const leftTip =(g) => (g && g.why === 'end' ? `Left the company (last day ${g.endDate}) — give this shift to someone else`
   : g && g.why === 'left' ? 'Left the company — give this shift to someone else'
   : 'No longer with us (Amazon offboarded or marked former on the roster) — give this shift to someone else');
