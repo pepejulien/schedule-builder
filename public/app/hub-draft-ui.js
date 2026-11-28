@@ -3,10 +3,13 @@
 // so it opens on any device, and a draft the Compass agent built in the cloud opens here like one built on this page.
 // The bar above the page says when the Hub has a newer draft of the week than this browser: Open it / Keep mine.
 // Publishing is unchanged: only the Build page's Publish button, by a person.
+// An agent tab (?agent=hq) saves too, marked with AGENT_DRAFT_NOTE, but never forced: no Keep mine there, and
+// api.js refuses a save over a draft the tab didn't save or open — the bar then says so (no toast per edit).
 import { html } from './preact-setup.js';
 import { useEffect, useState } from 'preact/hooks';
 import { getState, setState, setWizard, useStore, hydrateWizard, toast } from './store.js';
 import { canDrafts, watchDraft, draftData, saveDraftHub, whoAmI } from './api.js';
+import { agentTab, AGENT_DRAFT_NOTE } from './agent-tab.js';
 import { packWizard, unpackWizard, draftSummary, savedLine } from './lib/hub-draft.js';
 import { restoreEngine } from './steps/build-editor.js';
 
@@ -15,7 +18,7 @@ let saving = null;
 
 // Save the current build to the Hub (debounced). force = replace whatever is there (Keep mine).
 export function saveToHub({ force = false, now = false } = {}) {
-  if (!canDrafts()) return;
+  if (!canDrafts() || (force && agentTab())) return;
   const w = getState().wizard;
   if (!w || !w.build || w.build.status !== 'done' || !w.build.engine || !w.week || !w.week.startISO) return;
   clearTimeout(timer);
@@ -33,11 +36,12 @@ async function doSave(force) {
   const expectRev = force ? (getState().hubConflict && getState().hubConflict.rev) ?? null : hd ? hd.rev : 0;
   try {
     const rev = await saveDraftHub(week, { expectRev, label: w.week.label, num: w.week.num,
-      summary: draftSummary(w), note: '', wizard, engine });
+      summary: draftSummary(w), note: agentTab() ? AGENT_DRAFT_NOTE : '', wizard, engine });
     setWizard({ hubDraft: { week, rev, by: whoAmI() || '', source: 'page', at: new Date().toISOString() } });
     if (getState().hubConflict) setState({ hubConflict: null });
   } catch (e) {
     if (e && e.code === 'conflict') setState({ hubConflict: { week, by: e.by || '' } });
+    else if (e && e.code === 'agent-tab') setState({ hubConflict: { week, by: (hd && hd.by) || '' } });
     else toast("Couldn't save this draft to the Hub — it's still saved in this browser.", 'warn');
   }
 }
@@ -72,13 +76,19 @@ export function HubDraftBar() {
   const keep = () => { setState({ hubConflict: { week, rev: meta.rev, by: meta.by } }); saveToHub({ force: true, now: true }); };
   const s = meta.summary || {};
   const fill = s.routes ? ` — ${s.routes_filled}/${s.routes} routes, ${s.backups_filled}/${s.backups} backups` : '';
+  const agent = agentTab();
+  if (agent && conflict) {
+    return html`<div class="card hubdraft" role="status">
+      <div>The Hub already has a draft of this week saved by ${savedLine(meta) || conflict.by || 'someone'}. An agent tab can't replace it.</div>
+    </div>`;
+  }
   return html`<div class="card hubdraft" role="status">
     <div><b>${meta.label || 'This week'}</b> has a ${built ? 'newer ' : ''}draft saved in the Hub by ${savedLine(meta)}${fill}.
       ${meta.note ? html`<div class="hint">${meta.note}</div>` : ''}
       ${built ? html`<div class="hint">Opening it replaces the build in this browser${hd ? '' : ' (not saved to the Hub)'}.</div>` : ''}</div>
     <div class="row">
       <button class="accent" disabled=${busy} onClick=${open}>${busy ? 'Opening…' : 'Open it'}</button>
-      ${built ? html`<button class="ghost" disabled=${busy} onClick=${keep}>Keep mine</button>` : ''}
+      ${built && !agent ? html`<button class="ghost" disabled=${busy} onClick=${keep}>Keep mine</button>` : ''}
     </div>
   </div>`;
 }

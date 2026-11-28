@@ -25,6 +25,8 @@ export const agentName = () => AGENT;
 
 export const AGENT_BANNER = 'Agent tab: publishing is off here';
 export const AGENT_NOTE = 'Built by an agent. Open the Schedule Builder in your own tab to review and publish.';
+// the note on a Hub draft an agent tab saves (schedule_drafts meta.note; the Hub bar and Open list show it)
+export const AGENT_DRAFT_NOTE = 'Built in an agent tab; a person reviews and publishes.';
 
 // What api.js throws for a refused write (code 'agent-tab').
 export function agentRefusal(what) {

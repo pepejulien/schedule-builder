@@ -11,11 +11,16 @@ export const onFirebase = () => typeof window !== 'undefined' && !!window.JAJB;
 
 // ------------------------------------------------------------- agent tab --
 // An agent tab (agent-tab.js, ?agent=hq) writes nothing to the database but what a build needs: the
-// wizard's own saves (standing settings, name matches, the week's training record) and Driver
-// preferences (schedule/drivers, the specific days off its page adds). Default-deny: window.JAJB itself
-// is wrapped, so every other write — publish (saveScheduleWeek), deleteScheduleWeek, notes, offers,
-// review and counter decisions, day blocks, locks, sign-out, and any added later — is refused with a
-// clear message, from api.js or from code that goes around it. Reads go through unchanged.
+// wizard's own saves (standing settings, name matches, the week's training record, the week's Hub draft)
+// and Driver preferences (schedule/drivers, the specific days off its page adds). Default-deny: window.JAJB
+// itself is wrapped, so every other write — publish (saveScheduleWeek), deleteScheduleWeek,
+// deleteScheduleDraft, notes, offers, review and counter decisions, day blocks, locks, sign-out, and any
+// added later — is refused with a clear message, from api.js or from code that goes around it. Reads go
+// through unchanged.
+// The Hub draft (saveScheduleDraft, schedule_drafts/{week}, 2026-11-28): only a normal save that carries
+// its expectRev — 0 (a week with no Hub draft) or the rev this tab itself last saved or opened (kept in
+// sessionStorage, so a reload keeps it). Never a forced save (expectRev null), never over a draft this tab
+// didn't save or open; jajb.js's own check still answers 'conflict' when the Hub holds a newer one.
 const AGENT_READS = new Set(['ready', 'user', 'me', 'onMe', 'has', 'isOwner', 'waitMe', 'watch',
   'scheduleGet', 'scheduleWeeks', 'scheduleWeekData', 'scheduleTraining', 'driverBoardData',
   'scheduleDrafts', 'scheduleDraftData']);
@@ -24,9 +29,29 @@ const AGENT_WRITES = {
   saveScheduleTraining: () => true,
   saveScheduleTimeoff: () => agentDaysOff > 0,      // only from the Driver preferences page (saveDriverDayOff)
   deleteScheduleTimeoff: () => agentDaysOff > 0,
+  saveScheduleDraft: (week, d) => typeof week === 'string' && !!d && Number.isInteger(d.expectRev)
+    && (d.expectRev === 0 || agentDraftRevs()[week] === d.expectRev),
+};
+// the draft revs this tab saved (the save's answer) or opened (scheduleDraftData's meta.rev)
+const AGENT_AFTER = {
+  saveScheduleDraft: ([week], rev) => knowDraftRev(week, rev),
+  scheduleDraftData: ([week], d) => d && d.meta && knowDraftRev(week, d.meta.rev),
 };
 const AGENT_STUBS = { ideaNudges: () => () => {} };  // the hub's idea pop-ups: none in an agent tab
+const DRAFT_REVS = 'jajb.agentDrafts';
 let agentDaysOff = 0;
+let draftRevs = null;
+function agentDraftRevs() {
+  if (!draftRevs) {
+    try { draftRevs = JSON.parse(sessionStorage.getItem(DRAFT_REVS) || '{}') || {}; } catch { draftRevs = {}; }
+  }
+  return draftRevs;
+}
+function knowDraftRev(week, rev) {
+  if (typeof week !== 'string' || !Number.isInteger(rev)) return;
+  agentDraftRevs()[week] = rev;
+  try { sessionStorage.setItem(DRAFT_REVS, JSON.stringify(draftRevs)); } catch { /* this page still knows it */ }
+}
 const refused = (what) => Promise.reject(agentRefusal(what));
 function guard(J) {
   if (!J || typeof J !== 'object' || J.__agentTab) return J;
@@ -34,10 +59,19 @@ function guard(J) {
     get(t, k) {
       if (k === '__agentTab') return true;
       const v = t[k];
-      if (typeof v !== 'function' || typeof k !== 'string' || AGENT_READS.has(k) || /^watch[A-Z]/.test(k)) return v;
+      if (typeof v !== 'function' || typeof k !== 'string') return v;
+      const after = AGENT_AFTER[k];
+      if (AGENT_READS.has(k) || /^watch[A-Z]/.test(k)) {
+        return after ? (...a) => Promise.resolve(v.apply(t, a)).then((r) => { after(a, r); return r; }) : v;
+      }
       if (AGENT_STUBS[k]) return AGENT_STUBS[k];
       const ok = AGENT_WRITES[k];
-      return (...a) => (ok && ok(...a) ? v.apply(t, a) : refused(k));
+      if (!ok) return () => refused(k);
+      return (...a) => {
+        if (!ok(...a)) return refused(k);
+        const r = v.apply(t, a);
+        return after ? Promise.resolve(r).then((x) => { after(a, x); return x; }) : r;
+      };
     },
   });
 }

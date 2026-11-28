@@ -109,8 +109,15 @@
 > publishing is off here" line on every page, links out of the page and new windows do nothing, Sign out refused.
 > The real block is `app/api.js`: it wraps `window.JAJB` itself (default-deny, also for code that goes around
 > api.js and for any jajb.js function added later) — only reads, `schedulePut` for standing / aliases / drivers,
-> `saveScheduleTraining`, and the Driver preferences page's days off (`saveDriverDayOff` / `clearDriverDayOff`) go
-> through; everything else rejects with code `agent-tab` and a plain message. Jose publishes from his own tab: the
+> `saveScheduleTraining`, the Driver preferences page's days off (`saveDriverDayOff` / `clearDriverDayOff`) and the
+> build's Hub draft (`saveScheduleDraft`, see below) go through; everything else — `deleteScheduleDraft` included —
+> rejects with code `agent-tab` and a plain message. **The Hub draft (2026-11-28):** an agent tab saves the week to
+> `schedule_drafts` like any tab, so Jose can open it on his phone, with the note "Built in an agent tab; a person
+> reviews and publishes." — but only a normal save: `expectRev` 0 (no Hub draft yet) or the rev this tab itself
+> last saved or opened (sessionStorage `jajb.agentDrafts`). A forced save (`expectRev` null) or one over a draft the
+> tab didn't save or open is refused, and jajb.js still answers `conflict` for a newer one; there's no "Keep mine"
+> in an agent tab, and the Hub bar says once "The Hub already has a draft of this week saved by … An agent tab
+> can't replace it." (no toast per edit). Jose publishes from his own tab: the
 > draft (with the engine state, hand edits included) is in IndexedDB, and **Publish now puts the build back into the
 > engine first** (`buildReq('export_state')`), so "The engine lost this build" shows only when that restore fails.
 > **Two tabs, one draft:** every draft save has a `rev`; a tab only saves over the copy it last loaded or saved —

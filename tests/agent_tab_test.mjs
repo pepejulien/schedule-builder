@@ -32,7 +32,11 @@ const store = {};
 globalThis.window = globalThis;
 globalThis.sessionStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
 globalThis.location = { search: MODE === 'agent' || MODE === 'late' ? '?agent=hq' : '' };
-if (MODE === 'reload') store['jajb.agentTab'] = 'hq';            // the same tab, reloaded without the address flag
+const C = '2026-12-20';
+if (MODE === 'reload') {
+  store['jajb.agentTab'] = 'hq';                                 // the same tab, reloaded without the address flag
+  store['jajb.agentDrafts'] = JSON.stringify({ [C]: 3 });        // ... after it saved week C's draft at rev 3
+}
 const listeners = [];
 globalThis.addEventListener = (type, fn, capture) => listeners.push({ type, fn, capture });
 globalThis.document = { documentElement: { classList: { add() {} } } };
@@ -53,9 +57,21 @@ function fakeJAJB() {
     'deleteScheduleLock', 'blockDay', 'unblockDay', 'saveScheduleOffer', 'closeScheduleOffer', 'editScheduleOffer',
     'deleteScheduleOffer', 'decideCounter', 'decideTimeoffReview', 'offerPreview', 'signOut', 'sendApp', 'hubAgent',
     'someWriteAddedLater']) J[n] = rec(n);
+  // the Hub's saved drafts, with jajb.js's own rev check (expectRev null = replace whatever is there)
+  J.drafts = {};
+  J.scheduleDraftData = async (week) => { calls.push('scheduleDraftData'); return J.drafts[week] || null; };
+  J.saveScheduleDraft = async (week, d) => {
+    calls.push('saveScheduleDraft');
+    const cur = J.drafts[week], rev = cur ? cur.meta.rev : 0;
+    if (d.expectRev != null && rev !== d.expectRev) throw Object.assign(new Error('newer draft'), { code: 'conflict', by: cur ? cur.meta.by : '' });
+    J.drafts[week] = { meta: { week, rev: rev + 1, by: 'Jose', note: d.note || '' }, wizard: d.wizard, engine: d.engine };
+    return rev + 1;
+  };
+  J.deleteScheduleDraft = rec('deleteScheduleDraft');
   return J;
 }
 const RAW = fakeJAJB();
+if (MODE === 'reload') RAW.drafts[C] = { meta: { week: C, rev: 3, by: 'Jose' }, wizard: '{}', engine: '{}' };
 if (MODE !== 'late') window.JAJB = RAW;
 
 const api = await import('../public/app/api.js');
@@ -131,7 +147,31 @@ if (agent) {
   ok('no offers to post, no counters, no lock buttons', !api.canOffers() && !api.canEditOffers() && !api.canDecideCounter() && !api.canEditLocks());
   ok('locks still read for the build', api.canLocks());
   ok('idea pop-ups off', typeof window.JAJB.ideaNudges() === 'function' && !calls.includes('ideaNudges'));
-  window.JAJB = RAW;                                             // can't be swapped back to the raw bundle
+  // the Hub draft: a build's normal save goes through, a forced one or one over someone else's draft doesn't
+  const D = (expectRev) => ({ expectRev, label: 'Week 50', num: 50, summary: {}, note: 'agent', wizard: '{}', engine: '{}' });
+  const err = async (fn) => { try { await fn(); return 'ok'; } catch (e) { return e.code || e.message; } };
+  ok('draft: first save of a week', (await api.saveDraftHub(W, D(0))) === 1 && RAW.drafts[W].meta.rev === 1);
+  ok('draft: next save over its own', (await api.saveDraftHub(W, D(1))) === 2 && RAW.drafts[W].meta.rev === 2);
+  ok('draft: kept for the tab', JSON.parse(store['jajb.agentDrafts'] || '{}')[W] === 2, store['jajb.agentDrafts']);
+  const B = '2026-12-13';
+  RAW.drafts[B] = { meta: { week: B, rev: 4, by: 'Ann' }, wizard: 'hers', engine: 'hers' };
+  ok('draft: rev 0 over someone else\'s -> conflict', (await err(() => api.saveDraftHub(B, D(0)))) === 'conflict');
+  ok('draft: their rev, not opened here -> refused', (await err(() => api.saveDraftHub(B, D(4)))) === 'agent-tab');
+  ok('draft: forced -> refused', (await err(() => api.saveDraftHub(B, D(null)))) === 'agent-tab'
+    && (await err(() => window.JAJB.saveScheduleDraft(B, { wizard: 'x', engine: 'x' }))) === 'agent-tab');
+  ok('draft: theirs unchanged', RAW.drafts[B].meta.rev === 4 && RAW.drafts[B].wizard === 'hers');
+  RAW.drafts[W].meta.rev = 7; RAW.drafts[W].wizard = 'newer';     // someone saves this week elsewhere
+  ok('draft: stale rev -> conflict, nothing replaced', (await err(() => api.saveDraftHub(W, D(2)))) === 'conflict'
+    && RAW.drafts[W].meta.rev === 7 && RAW.drafts[W].wizard === 'newer');
+  ok('draft: rev 7 seen only by watching -> refused', (await err(() => api.saveDraftHub(W, D(7)))) === 'agent-tab');
+  ok('draft: opened here, then saves over it', (await api.draftData(B)).meta.rev === 4 && (await api.saveDraftHub(B, D(4))) === 5);
+  ok('draft: delete refused', (await tryIt('del', () => api.deleteDraftHub(B))).startsWith('refused: ')
+    && (await tryIt('del2', () => window.JAJB.deleteScheduleDraft(B))).startsWith('refused: ') && RAW.drafts[B]);
+  ok('draft: still no publish', (await tryIt('pub', writes.directPublish)).startsWith('refused: '));
+  if (MODE === 'reload') {
+    ok('draft: a rev saved before the reload still counts', (await api.saveDraftHub(C, D(3))) === 4);
+  }
+  window.JAJB = RAW;                                            // can't be swapped back to the raw bundle
   ok('stays wrapped', (await tryIt('again', writes.directPublish)).startsWith('refused: '));
   ok('no new windows', window.open('/routes/') === null);
   ok('links out stopped', listeners.some((l) => l.type === 'click' && l.capture));
@@ -151,6 +191,10 @@ if (agent) {
     const got = await tryIt(k, fn);
     ok(`${k} goes through`, got === 'wrote', got);
   }
+  RAW.drafts[W] = { meta: { week: W, rev: 4, by: 'Ann' }, wizard: 'hers', engine: 'hers' };
+  ok('draft: Keep mine (forced) as before', (await api.saveDraftHub(W, { expectRev: null, wizard: 'mine', engine: 'mine' })) === 5
+    && RAW.drafts[W].wizard === 'mine');
+  ok('draft: delete as before', (await tryIt('del', () => api.deleteDraftHub(W))) === 'wrote');
   ok('offers / counters / locks as before', api.canOffers() && api.canEditOffers() && api.canDecideCounter() && api.canEditLocks());
   ok('window.JAJB is the bundle itself', window.JAJB === RAW);
   ok('new windows as before', window.open('/x') === 'opened');
