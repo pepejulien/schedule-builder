@@ -403,6 +403,7 @@ function DayPanel({ date, view, days, today, names, show, blocked, mode }) {
   const [posting, setPosting] = useState(false);
   const label = dayLabel(date);
   const postable = canOffers() ? offerDays(days, today) : [];
+  const passed = !!today && date < today;   // a day before today takes no new offer
   const post = () => { setAdding(false); if (postable.length) setPosting(true); else openLive(); };
   const [showDenied, setShowDenied] = useState(false);
   const [showCancelled, setShowCancelled] = useState(false);
@@ -421,7 +422,8 @@ function DayPanel({ date, view, days, today, names, show, blocked, mode }) {
     <${BlockBox} date=${date} today=${today} blocked=${view.blocked} />
     <div class="row rq-panelbtns">
       ${canTimeoff() && !adding ? html`<button class="small" onClick=${() => { setAdding(true); setPosting(false); }}>+ Add a day off</button>` : ''}
-      ${canOffers() && !posting ? html`<button class="small" onClick=${post}>Post an offer</button>` : ''}
+      ${canOffers() && !posting && !passed ? html`<button class="small" onClick=${post}>Post an offer</button>` : ''}
+      ${canOffers() && passed ? html`<span class="muted">This day has passed</span>` : ''}
     </div>
     ${adding ? html`<${AddDayOff} date=${date} names=${names} blocked=${blocked} onDone=${() => setAdding(false)} />` : ''}
     ${posting ? html`<div class="rq-form"><${OfferForm} days=${days} today=${today}
