@@ -410,13 +410,17 @@ def _six_days(res):
     return out
 
 
-def _six_day_rebuild(cfg, res, tnotes):
+def _six_day_rebuild(cfg, res, tnotes, base_cfg=None):
     """Jose 2026-11-23: the normal rules (5 days in 7, tiers, day targets) left routes or backups
     open. Rebuild under six-day rules - every driver treated the same, 6 worked days in 7 allowed,
     but never more than 5 road days in 7, so anyone on 6 days has a backup day (2h) and can be sent
-    home. Kept only when it leaves fewer open spots; either way a note says what happened."""
+    home. Kept only when it leaves fewer open spots; either way a note says what happened.
+    Jose 2026-11-27: when routes are still open, a 5th road day (overtime) is the last resort
+    (build_schedule Phase 1b3), under 60h in any 7 days.
+    base_cfg = the config BEFORE the auto trainer was resolved: rebuilding from `cfg` (which
+    already holds the auto pick as a fixed pair) gave a trainee a second training day."""
     before = _open_slots(res)
-    c6 = copy.deepcopy(cfg)
+    c6 = copy.deepcopy(base_cfg if base_cfg is not None else cfg)
     c6.update(six_day_mode=True, max_days_in_7=6,
               max_total_days=max(int(cfg.get("max_total_days", 5)), 6),
               max_consecutive=max(int(cfg.get("max_consecutive", 5)), 6))
@@ -434,8 +438,10 @@ def _six_day_rebuild(cfg, res, tnotes):
     # board still flags every 6th day for dispatch - these drivers' 6 days show as approved
     # (run() puts them with the locked days' approvals), and a 7th day stays blocked
     res6.MAX7D, res6.MAXC, res6.MAXTOT = res.MAX7D, res.MAXC, res.MAXTOT
+    res6.MAXPRIM = res.MAXPRIM               # a 5th road day by hand still asks (overtime)
     six = _six_days(res6)
-    res6.six_ok = {norm(n) for n, _, _ in six}
+    ot = list(getattr(res6, "OTDRV", None) or [])
+    res6.six_ok = {norm(n) for n, _, _ in six} | {norm(n) for n in ot}
     one =sum(1 for _, _, b in six if b == 1)
     res6.notes = list(res6.notes) + [
         f"6-DAY WEEK: the normal rules left {before} route/backup spot(s) open, so the week was rebuilt "
@@ -443,15 +449,19 @@ def _six_day_rebuild(cfg, res, tnotes):
         f"{len(six)} driver(s) work 6 days in 7, each with at least one backup day"
         + (f" ({one} with only one)" if one else "") + ": "
         + ", ".join(f"{n} ({r} route + {b} backup this week)" for n, r, b in six)]
+    if ot:
+        res6.notes.append(
+            f"OVERTIME: routes were still open after every other rule was relaxed, so {len(ot)} driver(s) "
+            f"take a 5th route day (50h, under 60h in any 7 days): " + ", ".join(ot))
     return c6b, res6, t6
 
 
-def _six_day_preview(cfg, res):
+def _six_day_preview(cfg, res, base_cfg=None):
     """Try the 6-day rebuild on the side, keep the normal build, and return the offer for the
     button: {open_now, open_six, drivers: [{name, road, backup}]} - or None if it fills no more."""
     before = _open_slots(res)
     try:
-        _c, res6, _t = _six_day_rebuild(cfg, res, [])
+        _c, res6, _t = _six_day_rebuild(cfg, res, [], base_cfg)
     except Exception:  # noqa: BLE001 - no offer
         return None
     if res6 is res:                       # it filled no more (or failed): nothing to offer
@@ -469,6 +479,7 @@ def run(config_path):
         cfg = load_config(config_path)
         if cfg.get("exact_copy"):                 # Amazon's sheet as is (see _force_exact)
             cfg = _exact_plan(cfg)
+        base_cfg = cfg                            # before the auto trainer is resolved
         cfg, res, tnotes = _build_with_auto_trainers(cfg)
         # Jose 2026-11-23: don't switch on its own - "ask" (default) tries the 6-day version on the
         # side and offers it with a button; "use" (the button / advanced setting) keeps it
@@ -476,9 +487,9 @@ def run(config_path):
         six_offer = None
         if not cfg.get("exact_copy") and six_mode and _open_slots(res):
             if six_mode == "use":
-                cfg, res, tnotes = _six_day_rebuild(cfg, res, tnotes)
+                cfg, res, tnotes = _six_day_rebuild(cfg, res, tnotes, base_cfg)
             else:
-                six_offer = _six_day_preview(cfg, res)
+                six_offer = _six_day_preview(cfg, res, base_cfg)
         if cfg.get("exact_copy"):
             _force_exact(res)
             tnotes = []

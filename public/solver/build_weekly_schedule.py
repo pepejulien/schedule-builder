@@ -617,6 +617,8 @@ def build_schedule(cfg, prev_hook=None):
     BH = cfg.get('backup_hours', 2)
     FREECAP = cfg.get('free_primary_cap', 4)
     MAXPRIM = cfg.get('max_primary_days', 99)   # weekly day cap (4 = no OT). Caps ALL incl most/exact.
+    MAXPRIM0 = MAXPRIM                          # the normal cap; MAXPRIM only rises in the
+                                                # six-day overtime pass (Phase 1b3)
     HCAP = cfg.get('weekly_hours_cap', None)    # 40 = no-OT cap on ROAD days (4x10h); a fallback
                                                 # 5th-day backup may sit on top (42h, Jose-approved)
     MAXTOT = cfg.get('max_total_days', 5)       # hard cap: roads + backups <= 5 days for EVERYONE
@@ -871,6 +873,18 @@ def build_schedule(cfg, prev_hook=None):
             return False
         return not SIX or days7(road_dates(dr) | {dt}, dt) <= MAX7D - 1
 
+    def _ot_hours_ok(dr, d):
+        """A road day on d keeps the driver at or under 60 on-the-clock hours in every 7 days
+        in a row (last week's real hours, this week's road days at PH, meetings / dispatch at
+        BH). Used by the six-day overtime pass, where 5 road days + a long last week can pass 60."""
+        hrs = dict(dr.get('h_prev') or {x: PH for x in dr['w_prev']})
+        for e in set(dr['prim']) | set(dr['helper']) | {d}:
+            hrs[DATEALL[e]] = PH
+        for e in list(dr['meet']) + list(dr['extra']):
+            hrs[DATEALL[e]] = max(hrs.get(DATEALL[e], 0), BH)
+        dt = DATEALL[d]
+        return all(sum(hrs.get(dt + (j - k) * ONE, 0) for j in range(7)) <= 60 for k in range(7))
+
     # CAPX: per-driver EXTRA road-day allowance granted by the emergency
     # route-coverage pass (Jose 2026-07-20: routes must be covered -- a short
     # day is worse than bending a soft tier cap). Empty in a normal week.
@@ -884,7 +898,9 @@ def build_schedule(cfg, prev_hook=None):
             base = MAXPRIM
         else:                      # Fair: road cap; the rank enforces the soft 3-target
             base = MAXPRIM
-        return min(base + CAPX.get(n, 0), MAXPRIM, roadcap(dr))
+        # pinned drivers (trainees, exact days) never go into the overtime pass's 5th day
+        cap = MAXPRIM0 if n in TARGET else MAXPRIM
+        return min(base + CAPX.get(n, 0), cap, roadcap(dr))
 
     # Day-count priority rank (Jose 2026-07-19: base floor + layered upgrades).
     # Higher = filled first / cut last. Day-independent (placement = prefsc).
@@ -917,6 +933,10 @@ def build_schedule(cfg, prev_hook=None):
         n = norm(dr['name'])
         if cur >= roadcap(dr):                 # the driver's own max_days (Drivers page)
             return 0
+        if cur >= MAXPRIM0 and n not in TARGET:
+            # the six-day overtime pass's 5th road day: the very last choice (rank 1), so
+            # the rebalance moves it to anyone under the normal cap who can take the day
+            return 1 if cur < MAXPRIM else 0
         if n in TARGET and n not in REDS:      # explicit exact_days (incl. <5 routes)
             return 70 if cur < TARGET[n] else 0
         if n in REDS:                          # discipline: base 1, then upgrade to 2
@@ -1263,7 +1283,8 @@ def build_schedule(cfg, prev_hook=None):
         # feasibility result (a path is found iff one exists).
         seen.add(d)
         under = [i for i, dr in enumerate(roster)
-                 if _fillable(i, d) and pdays(dr) < pcap(dr)]
+                 if _fillable(i, d) and pdays(dr) < pcap(dr)
+                 and (pdays(dr) < MAXPRIM0 or _ot_hours_ok(dr, d))]
         if under:
             # lowest hours first; then better rate; then who wants the day most
             i = min(under, key=lambda i: (H(roster[i]), -rate_of(roster[i]),
@@ -1321,6 +1342,36 @@ def build_schedule(cfg, prev_hook=None):
                 while len(pslot[d]) < routes[d] and _augment(d, {d}):
                     pass
 
+    # ---- PHASE 1b3: SIX-DAY OVERTIME (Jose 2026-11-27) ----
+    # "The 6-day button needs to work - cover everything as efficiently as possible."
+    # In six-day mode the 4-road-day (40h) cap still kept every 6th day a backup, so short
+    # route days stayed short. When routes are STILL open after every soft cap is relaxed,
+    # let non-pinned drivers take a 5th road day (overtime) - the last choice (rank 1), one
+    # at a time to whoever has the fewest hours, and the rebalance moves it back to anyone
+    # under 4 who can take the day. Still hard: never 6 road days in 7 (roadok), never 7
+    # worked days, and never over 60 on-the-clock hours in any 7 days (last week's real hours).
+    OTDRV = []
+    if SIX and _short_days() and MAX7D - 1 > MAXPRIM0:
+        before_ot = {i: pdays(dr) for i, dr in enumerate(roster)}
+        MAXPRIM = MAX7D - 1
+        for d in DAYS:
+            dt = DATEALL[d]
+            while len(pslot[d]) < routes[d]:
+                cands = [i for i, dr in enumerate(roster)
+                         if norm(dr['name']) not in TARGET and pdays(dr) == MAXPRIM0
+                         and pdays(dr) < pcap(dr) and _fillable(i, d) and _ot_hours_ok(dr, d)]
+                if not cands:
+                    break
+                b = min(cands, key=lambda i: (H(roster[i]), -rate_of(roster[i]),
+                                              -prefsc(roster[i], d), norm(roster[i]['name'])))
+                _place(b, d)
+        # anything still open: one more repair pass (swap chains may now end in an OT taker)
+        for d in DAYS:
+            while len(pslot[d]) < routes[d] and _augment(d, {d}):
+                pass
+        MAXPRIM = MAXPRIM0 if not any(pdays(dr) > MAXPRIM0 for dr in roster) else MAXPRIM
+        OTDRV = [dr['name'] for i, dr in enumerate(roster) if pdays(dr) > max(before_ot[i], MAXPRIM0)]
+
     for d in DAYS:
         if len(pslot[d]) < routes[d]:
             infeasible.append(f'P1 INFEASIBLE {d}: filled {len(pslot[d])}/{routes[d]} '
@@ -1350,6 +1401,8 @@ def build_schedule(cfg, prev_hook=None):
                     for t, dt2 in enumerate(roster):
                         if t == h or not _fillable(t, d):
                             continue
+                        if pdays(dt2) >= MAXPRIM0:
+                            continue           # never a NEW overtime day by rebalancing
                         if _rank_at(dt2, pdays(dt2)) > hval:
                             k = _dayscore(t, d)
                             if best_key is None or k > best_key:
@@ -1846,7 +1899,7 @@ def build_schedule(cfg, prev_hook=None):
                   fallback_used=fallback_used, WSPREAD=WSPREAD, USESEED=USESEED,
                   PAIRLOG=PAIRLOG, REDS=REDS, REDPREF=REDPREF, RATE=RATE,
                   MAXWKND=MAXWKND, weekend_rule=weekend_rule, CAPX=CAPX,
-                  XBK=XBK, exchanges=exchanges,
+                  XBK=XBK, exchanges=exchanges, OTDRV=OTDRV,
                   prefs_unmatched=prefs_unmatched, KEEPT=KEEPT, PREFD=PREFD, LIKED=LIKED,
                   OTPREF=OTPREF, LOCKS=LOCKS,
                   merge_std=merge_std, notes=notes, infeasible=infeasible)

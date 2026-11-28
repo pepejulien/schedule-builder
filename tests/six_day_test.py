@@ -102,6 +102,43 @@ ok(not any(e.startswith('DAYS7') for e in rep['check']['errors']), 'no DAYS7 bui
 ok(rep['check']['errors'] == [] or all(not e.startswith(('DAYS7', 'TOTDAYS', 'CONSEC')) for e in rep['check']['errors']),
    f"errors left: {rep['check']['errors'][:3]}")
 
+print('-- the real caps (4 road days / 40h): a 6th day alone fills only backups, so routes stay open')
+print('   -> the overtime pass gives a 5th route day (Jose 2026-11-27), and a trainee keeps ONE training day')
+names2 = ['Abel Ames', 'Bria Boyd', 'Cole Cruz', 'Dana Dorn', 'Eli Egan', 'Faye Fox', 'Gus Gill',
+          'Hana Hart', 'Ivan Ivey', 'Jade Jung', 'Kurt Kemp', 'Lila Lund', 'Milo Moss', 'Nora Nash',
+          'Otto Orr', 'Pia Pratt']
+tr = names2[-1]
+
+
+def tight4(tag, mode):
+    p = week(tag, names2, 11, 2, {'Thu', 'Fri', 'Sat'}, six_day_fallback=mode,
+             max_primary_days=4, weekly_hours_cap=40, reduced_days={},
+             exact_days={tr: 3},
+             auto_training=[{'trainee': tr, 'pool': names2[:3]}])
+    return p
+
+
+rep_n = json.loads(runner.run(tight4('t4n', False)))
+open_n = runner._open_slots(runner._STATE['res'])
+rep = json.loads(runner.run(tight4('t4u', 'use')))
+res = runner._STATE['res']
+open_u = runner._open_slots(res)
+routes_open = sum(max(0, res.routes[d] - runner._routes_filled(res, d)) for d in res.DAYS)
+ok(rep.get('six_day_used'), 'the 6-day rebuild was used')
+ok(open_u < open_n, f'it fills more than the normal rules ({open_n} -> {open_u})')
+ot = list(getattr(res, 'OTDRV', []) or [])
+ok(ot, f'{len(ot)} driver(s) on a 5th route day')
+ok(any(n.startswith('OVERTIME') for n in rep['notes']), 'a note names the overtime drivers')
+ok(all(len(dr['prim']) + len(dr['helper']) <= 5 for dr in res.roster), 'never more than 5 route days')
+ok(all(runner.norm(n) in runner._STATE['ovr_limits'] for n in ot), 'the overtime days show as approved')
+ok(not [e for e in rep['check']['errors'] if e.startswith(('OT:', 'DAYCAP', 'HOURS-7DAY', 'HOURS-DAY'))],
+   f"no overtime / hours errors: {[e for e in rep['check']['errors']][:3]}")
+trd = res.roster[res.idx[runner.norm(tr)]]
+ok(len(trd['prim']) + len(trd['helper']) <= 3 + 2, 'the trainee is not put into overtime')
+ok(len([t for t in res.PAIRLOG if runner.norm(t[1]) == runner.norm(tr)]) == 1,
+   f'the trainee has ONE training day ({[t[:3] for t in res.PAIRLOG]})')
+print(f'     open: normal {open_n}, 6-day {open_u} (routes {routes_open}); overtime: {ot}')
+
 print('-- an easy week: plenty of drivers, nothing open -> no rebuild')
 p = week('easy', [f'Easy {chr(65 + i)} Person' for i in range(30)], 6, 1, set())
 rep = json.loads(runner.run(p))
