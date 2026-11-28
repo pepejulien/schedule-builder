@@ -9,6 +9,7 @@ import { DAYS } from './lib/waves.js';
 import { parseISODate, toISODate, addDays } from './lib/weeks.js';
 import { canTimeoff, timeoffOnce, saveTimeoff, clearTimeoff, liveWeeks } from './api.js';
 import { loadDriverPrefs, saveDriverPref, loadDriverRoster, normPref, prefSummary, weekendOn, altDayOff } from './lib/driver-prefs.js';
+import { loadDriverIds, currentName, renamePrefs } from './lib/driver-identity.js';
 
 // case- and accent-insensitive, like the Live board's search
 const fold = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
@@ -54,11 +55,12 @@ function DaysOff({ name }) {
 
   const load = async () => {
     const res = await Promise.all(weeks.map((w) => timeoffOnce(w).catch(() => null)));
+    const ids = await loadDriverIds();     // a day off still under their old name is theirs too (#1714); Remove uses t.name as filed
     if (!alive.current) return;
     const out = [];
     res.forEach((r, i) => {
       for (const t of Object.values(r || {})) {
-        if (t && fold(t.name) === fold(name) && t.day >= today && t.day >= weeks[i] && t.day <= shift(weeks[i], 6)) out.push({ ...t, week: weeks[i] });
+        if (t && fold(currentName(ids, t.name)) === fold(currentName(ids, name)) && t.day >= today && t.day >= weeks[i] && t.day <= shift(weeks[i], 6)) out.push({ ...t, week: weeks[i] });
       }
     });
     out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
@@ -306,6 +308,7 @@ export function Drivers() {
   const [loading, setLoading] = useState(true);
   const [roster, setRoster] = useState([]);        // [{name}]
   const [prefs, setPrefs] = useState({});          // name -> Pref
+  const ids = useRef(null);                        // lib/driver-identity.js driverIds (renamed drivers, #1714)
   const [extra, setExtra] = useState([]);          // typed names not on the roster
   const [q, setQ] = useState('');
   const [onlyPrefs, setOnlyPrefs] = useState(false);
@@ -316,7 +319,9 @@ export function Drivers() {
   useEffect(() => {
     let live = true;
     (async () => {
-      const doc = await loadDriverPrefs();
+      // a preference still under a renamed driver's old name shows on their current name (#1714; nothing re-saved)
+      ids.current = await loadDriverIds();
+      const doc = renamePrefs(await loadDriverPrefs(), ids.current);
       let names = [];
       // everyone active (2026-10-09), plus anyone who left but still has preferences saved
       try { names = await loadDriverRoster({ active: true }); } catch { names = []; }
@@ -362,7 +367,7 @@ export function Drivers() {
     setScrollTo(null);
   }, [scrollTo, open]);
 
-  const onSaved = (doc) => { setPrefs(doc.drivers); setOpen(null); };
+  const onSaved = (doc) => { setPrefs(renamePrefs(doc, ids.current).drivers); setOpen(null); };
 
   const qq = fold(q);
   const rows = allNames().filter((n) => n === open

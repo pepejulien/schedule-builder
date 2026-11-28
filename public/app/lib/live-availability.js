@@ -13,6 +13,7 @@ import { DAYS } from './waves.js';
 import { parseISODate, addDays, toISODate as toISO } from './weeks.js';
 import { weekUnavailable, WHY_LABEL } from './driver-prefs.js';
 import { goneForWeek, lastDaysInWeek } from './inactive.js';
+import { driverIds } from './driver-identity.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fold = (s) => String(s || '').trim().toLowerCase();
@@ -80,7 +81,8 @@ export async function liveAvailability(weekStartISO) {
   const roster = (fromActive ? all.filter((r) => r.active) : all).filter((r) => !ended.has(r.name));
   if (!roster.length) throw new Error('no drivers found');
   return {
-    ...makeAvailability(roster, weekUnavailable(prefs, timeoff, weekStartISO), weekStartISO),
+    // a day off / preference under a renamed driver's old name is theirs (#1714)
+    ...makeAvailability(roster, weekUnavailable(prefs, timeoff, weekStartISO, driverIds(active && active.info)), weekStartISO),
     fromActive,
     added: all.filter((r) => r.isNew && !ended.has(r.name)).map((r) => r.name),
     left: all.filter((r) => (fromActive && !r.active) || ended.has(r.name)).map((r) => r.name),

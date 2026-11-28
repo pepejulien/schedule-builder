@@ -11,6 +11,7 @@ import { canTimeoff, watchTimeoff, saveTimeoff, clearTimeoff, canEditLocks, watc
 import { loadDriverPrefs, loadDriverRoster, saveDriverPref, weekUnavailable, WHY_LABEL, prefSummary, prefHasLimit } from '../lib/driver-prefs.js';
 import { lockOf, lockConflicts, conflictLine, conflictQuestion, lockShift, lockShort, lockLine } from '../lib/locks.js';
 import { LockMark } from './lock-mark.js';
+import { loadDriverIds, renameTimeoff, renameLocks, renamePrefs, renameReviews, oldNameRows, oldNameLine } from '../lib/driver-identity.js';
 import { DAYS } from '../lib/waves.js';
 import { parseISODate, toISODate, addDays } from '../lib/weeks.js';
 import { SHIFT_COLORS, todayISO } from './live-model.js';
@@ -136,9 +137,10 @@ function DayMenu({ week, m, canEdit, prefs, onPrefs, onClose, lock, canLock, tra
     catch { toast(SAVE_ERR, 'err'); }
     finally { if (alive.current) setSaving(false); }
   };
-  const save = () => go(() => saveTimeoff(week, rec ? rec.name : name, date, note.trim().slice(0, 300)),
+  // filedAs: a day off still under a renamed driver's old name (#1714) — the note / Remove go to that record
+  const save = () => go(() => saveTimeoff(week, rec ? rec.filedAs || rec.name : name, date, note.trim().slice(0, 300)),
     rec ? 'Note saved' : `${first} marked off ${dayTxt}`);
-  const remove = () => go(() => clearTimeoff(week, rec.name, date), `${first}'s day off on ${dayTxt} removed`);
+  const remove = () => go(() => clearTimeoff(week, rec.filedAs || rec.name, date), `${first}'s day off on ${dayTxt} removed`);
 
   // Standing "can't work this weekday" — the same as unticking the day on Driver preferences.
   // Saved under the spelling the prefs doc already has, so no duplicate entry.
@@ -161,7 +163,7 @@ function DayMenu({ week, m, canEdit, prefs, onPrefs, onClose, lock, canLock, tra
     const days = (cur && cur.days && cur.days.length ? cur.days : DAYS).filter((d) => d !== day);
     if (!days.length) { toast('That would leave no days they can work.', 'err'); return; }
     setDays(days, `${first} can't work ${full}s from now on`,
-      why === 'timeoff' && rec ? () => clearTimeoff(week, rec.name, date) : null);
+      why === 'timeoff' && rec ? () => clearTimeoff(week, rec.filedAs || rec.name, date) : null);
   };
   const canAgain = () => {
     const base = cur && cur.days && cur.days.length ? cur.days : DAYS;
@@ -176,7 +178,7 @@ function DayMenu({ week, m, canEdit, prefs, onPrefs, onClose, lock, canLock, tra
         onDone=${onClose} onCancel=${() => setLocking(false)} /></div>`;
   }
   // a locked day (2026-11-20): who, when, the training, a clash with time off; Unlock for a manager
-  const unlock = () => go(() => clearLock(week, lock.driverKey, date), `${first} unlocked on ${dayTxt}`);
+  const unlock = () => go(() => clearLock(week, lock.filedAs || lock.driverKey, date), `${first} unlocked on ${dayTxt}`);
   const lockClash = lock ? clashes(name, date, lock.training ? lock.trainer : '', src) : [];
 
   return html`<div class="fw-menu" role="dialog" aria-label=${`${name}, ${dayTxt}`} style=${m.style}>
@@ -228,22 +230,24 @@ function DayMenu({ week, m, canEdit, prefs, onPrefs, onClose, lock, canLock, tra
 
 export function FutureWeek({ week, label }) {
   const [roster, setRoster] = useState(null);   // [{name, tier}]
-  const [prefs, setPrefs] = useState(null);     // {v, drivers}
-  const [timeoff, setTimeoff] = useState(null); // {"<ISO>|<name>": {name, day, note, by, at}} | null = loading
+  const [prefs0, setPrefs] = useState(null);     // {v, drivers}
+  const [timeoff0, setTimeoff] = useState(null); // {"<ISO>|<name>": {name, day, note, by, at}} | null = loading
   const [q, setQ] = useState('');
   const [only, setOnly] = useState(false);       // only drivers with a day off this week
   const [menu, setMenu] = useState(null);        // {name, day, date, top, left}
-  const [locks, setLocks] = useState(null);      // locked days (2026-11-20): {"<ISO>|<name>": lock} | null = loading
+  const [locks0, setLocks] = useState(null);      // locked days (2026-11-20): {"<ISO>|<name>": lock} | null = loading
   const [lockErr, setLockErr] = useState(false); // the locks couldn't be read
   const [reviews, setReviews] = useState([]);    // the Driver app's day-off reviews this week (a lock's clash check)
   const [trainers, setTrainers] = useState([]);  // the marked trainers (Trainers & settings), for a training lock
   const [unlocking, setUnlocking] = useState(false);
+  const [ids, setIds] = useState(null);          // the roster's Transporter IDs + old names (#1714; null = by name only)
   const wrap = useRef(null);
   const menuEl = useRef(null);
 
   useEffect(() => {
     let alive = true;
     rosterOnce().then((r) => { if (alive) setRoster(r || []); }, () => { if (alive) setRoster([]); });
+    loadDriverIds().then((x) => { if (alive) setIds(x); }, () => {});
     loadDriverPrefs().then((p) => { if (alive) setPrefs(p); }, () => { if (alive) setPrefs({ v: 1, drivers: {} }); });
     storeGet('standing/config.json').then((c) => { if (alive && c && Array.isArray(c.trainers)) setTrainers(c.trainers); }, () => {});
     return () => { alive = false; };
@@ -270,10 +274,11 @@ export function FutureWeek({ week, label }) {
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key); };
   }, [!!menu]);
 
-  if (!roster || !prefs || !timeoff || !locks) {
+  if (!roster || !prefs0 || !timeoff0 || !locks0) {
     return html`<div class="card"><${Spinner}/> Loading the drivers and their days off…</div>`;
   }
-
+  // read-only (#1714): a record still filed under a renamed driver's old name shows under the current name
+  const timeoff = renameTimeoff(timeoff0, ids), locks = renameLocks(locks0, ids), prefs = renamePrefs(prefs0, ids);
   const today = todayISO();
   const days = DAYS.map((day, i) => ({ day, date: toISODate(addDays(parseISODate(week), i)) }));
   const end = days[6].date;
@@ -300,11 +305,12 @@ export function FutureWeek({ week, label }) {
   const limited = all.filter((n) => prefHasLimit(prefOf[nkey(n)])).length;
   const canEdit = canTimeoff();
   const canLock = canEditLocks();
-  const src = { timeoff, reviews };
+  const src = { timeoff, reviews: renameReviews(reviews, ids) };
+  const filedOld = oldNameRows(ids, { timeoff: timeoff0, reviews, locks: locks0, prefs: prefs0 }).filter((r) => !r.date || (r.date >= week && r.date <= end));
   const unlock = async (lk) => {
     if (unlocking) return;
     setUnlocking(true);
-    try { await clearLock(week, lk.driverKey, lk.date); toast(`${String(lk.driverKey).split(/\s+/)[0]} unlocked on ${shortDate(lk.date)}`); }
+    try { await clearLock(week, lk.filedAs || lk.driverKey, lk.date); toast(`${String(lk.driverKey).split(/\s+/)[0]} unlocked on ${shortDate(lk.date)}`); }
     catch { toast(SAVE_ERR, 'err'); }
     finally { setUnlocking(false); }
   };
@@ -332,6 +338,7 @@ export function FutureWeek({ week, label }) {
     <p class="muted" style="margin:4px 0 0">${plural(asked, 'day off asked', 'days off asked')} · ${plural(limited, 'driver with limits', 'drivers with limits')}${
       weekLocks.length ? ` · ${plural(weekLocks.length, 'locked day', 'locked days')}` : ''}</p>
     ${lockErr ? html`<p class="muted lk-ask" style="margin:4px 0 0">Couldn't read the locked days — check the connection.</p>` : ''}
+    ${filedOld.map((r) => html`<p class="muted lk-ask" style="margin:4px 0 0">⚠ ${oldNameLine(r)}</p>`)}
 
     <div class="row lv-tools">
       <input type="search" placeholder="Search a driver…" value=${q} onInput=${(e) => setQ(e.target.value)}

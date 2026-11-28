@@ -13,6 +13,7 @@
 // is the manager who typed it in (Driver preferences / this page).
 import { dayLabel, timeLabel, offerWhat, offerCounts, stripStatus, dayOffers, isCancelled } from './offers-model.js';
 import { normPref, prefOffDays } from '../lib/driver-prefs.js';
+import { renameTimeoff, renameReviews, oldNameRows } from '../lib/driver-identity.js';
 
 export const APP_BY = 'Driver app';
 export const SPAN = 14;     // "Next 14 days" / "Past 14 days"
@@ -95,8 +96,10 @@ export function requestRows(offByWeek, smByWeek, { from, to, source = 'all' } = 
       if ((from && t.day < from) || (to && t.day > to)) continue;
       const src = sourceOf(t);
       if ((source === 'app' && !src.app) || (source === 'office' && src.app)) continue;
-      out.push({ key: `${t.day}|${t.name}`, week, name: t.name, day: t.day, note: String(t.note || '').trim(),
-        by: t.by || '', at: t.at || null, src, status: scheduleStatus((smByWeek || {})[week], t.name, t.day) });
+      // filedAs: still under a renamed driver's old name (renameOffByWeek) — Remove goes to that record
+      out.push({ key: `${t.day}|${t.filedAs || t.name}`, week, name: t.name, day: t.day, note: String(t.note || '').trim(),
+        by: t.by || '', at: t.at || null, src, status: scheduleStatus((smByWeek || {})[week], t.name, t.day),
+        ...(t.filedAs ? { filedAs: t.filedAs } : {}) });
     }
   }
   return out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.name.localeCompare(b.name)));
@@ -271,6 +274,23 @@ export function withoutGone(offByWeek, reviews, gone, today) {
   }
   const rv = (reviews || []).filter((r) => !(r && (r.status === 'pending' || r.status === 'approved') && out(r, r.tid)));
   return { off, reviews: rv };
+}
+
+// --- A renamed driver (request #1714, 2026-11-27): days off and reviews still filed under their old name count
+// for their current name (lib/driver-identity.js: Transporter ID, then the current name, then a roster old name).
+// Read time only — run BEFORE withoutGone, so an old name isn't taken for someone who left. Nothing is written.
+export function renameOffByWeek(offByWeek, ids) {
+  if (!ids) return offByWeek;
+  const out = {};
+  for (const [w, docs] of Object.entries(offByWeek || {})) out[w] = docs && typeof docs === 'object' ? renameTimeoff(docs, ids) : docs;
+  return out;
+}
+export { renameReviews };
+// The read-only warning's rows from `from` on: [{old, current, what, date}] (driver-identity oldNameRows).
+// offByWeek / locksByWeek as the feeds hand them over (raw, not renamed); prefs = the Driver preferences doc.
+export function oldNames(ids, { offByWeek, reviews, locksByWeek, prefs } = {}, from = '') {
+  const flat = (byWeek) => Object.assign({}, ...Object.values(byWeek || {}).map((d) => (d && typeof d === 'object' ? d : {})));
+  return oldNameRows(ids, { timeoff: flat(offByWeek), reviews, locks: flat(locksByWeek), prefs }, from);
 }
 
 // The ones still to answer (from a day on, '' = every day), by day then sent time.

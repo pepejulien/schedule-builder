@@ -32,6 +32,8 @@ export function assembleFromWizard(w) {
     weekLocks: w.weekLocksISO && w.weekLocksISO === w.week.startISO ? (w.weekLocks || null) : null,
     locksFailed: !!w.locksFailed && w.weekLocksISO === w.week.startISO,
     nameAliases: w.nameAliases || {},
+    // the roster's Transporter IDs + old names (#1714): a rename never drops a day off, a preference or a lock
+    driverInfo: w.driverInfo || null,
   };
   const out = assembleConfig(state);
   // active drivers the availability export didn't have (step-files addActive, 2026-10-22)

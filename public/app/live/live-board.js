@@ -17,6 +17,7 @@ import { liveRequest, warmup } from '../solver-client.js';
 import { canLive, liveWeeks, liveWeek, watchLiveWeek, watchLiveLog, watchActualHours, watchLiveNotes, saveLiveNote, watchLiveConfirms, saveLiveConfirm, watchLiveAttendance, watchLiveLate, saveLiveLate,
   watchLiveSummary, canWatchSummary, canOffers, canTrades, activeListOnce, watchLocks } from '../api.js';
 import { lockOf, lockTip } from '../lib/locks.js';
+import { driverIds, renameLocks } from '../lib/driver-identity.js';
 import { certIndex, canDrive, certLabel } from '../lib/van-certs.js';
 import { inactiveIndex, isWorkCell, leftTip } from '../lib/inactive.js';
 import { AlertCards } from './alert-cards.js';
@@ -810,6 +811,7 @@ function Board() {
   const [certOf, setCertOf] = useState(null);       // (name, tid) -> "EDV" | "CDV" | "" | null, from dispatch/lists.driverInfo
   const [goneOf, setGoneOf] = useState(() => () => false);   // (name, tid, ISO) -> left the company? (lib/inactive.js)
   const [showGone, setShowGone] = useState(false);  // "Show drivers who left" (2026-11-22): their empty rows too
+  const [idsOf, setIdsOf] = useState(null);         // lib/driver-identity.js driverIds (null = names as filed)
   const [mode, setMode] = useState(readMode);       // a phone: 'day' (one day's list) | 'week' (the grid)
   const [pday, setPday] = useState(null);           // the day the Day view shows (null: firstDay)
   const small = useSmall();
@@ -829,6 +831,7 @@ function Board() {
     let alive = true;
     activeListOnce().then((x) => {
       if (alive && x) setGoneOf(() => inactiveIndex(x));   // the roster, read fresh each time the board opens
+      if (alive && x) setIdsOf(driverIds(x.info));            // Transporter IDs + old names (#1714)
       if (alive && x && x.info && Object.values(x.info).some((d) => d && 'cert' in d)) setCertOf(() => certIndex(x.info));
     })
       .catch(() => {});
@@ -1486,6 +1489,8 @@ function Board() {
   // same "if sent out" number the Max 7d column shows.
   const maxH7 = lim.max_7day_hours || 60;
   const potential7 = (x) => { const ifs = max7IfSent(x, view.days, today, lim); return ifs != null ? ifs : Number(x.max7 ?? 0); };
+  // a lock filed under a renamed driver's old name shows on their row (#1714, read-only)
+  const locksNow = renameLocks(locks, idsOf);
   const risks = Object.fromEntries(viewRT.drivers.map((x) => {
     const hours = overRisk(x, view.days, today, lim);
     const run0 = runRisk(x, view.days, today, lim);
@@ -1596,7 +1601,7 @@ function Board() {
       <${DayList} view=${view} viewRT=${viewRT} day=${vday} searching=${!!q.trim() || !!vanF}
         match=${(n, x) => (!q.trim() || fold(n).includes(fold(q.trim()))) && (!x || vanOk(x))}
         Block=${Block} subLine=${subLine} routeFor=${routeFor} bkFor=${bkFor} markOf=${markOf} notes=${notes} lates=${lates}
-        locks=${locks} risks=${risks} ready=${ready} busy=${busy} onCell=${(name, day) => setCell({ name, day })}
+        locks=${locksNow} risks=${risks} ready=${ready} busy=${busy} onCell=${(name, day) => setCell({ name, day })}
         goneOn=${goneOn} showGone=${showGone}
         onCounts=${setCounter} onFind=${goFind} strip=${html`${stripFor(vday)}${tradesFor(vday)}`}
         onPost=${canOffers() ? (date) => setPostAt(date) : null}
@@ -1660,7 +1665,7 @@ function Board() {
                   const hot = risks[x.name] && risks[x.name].hot.includes(dd.date);
                   const note = notes[dd.date + '|' + x.name];
                   const late = lates[dd.date + '|' + x.name];
-                  const lk = lockOf(locks, x.name, dd.date);
+                  const lk = lockOf(locksNow, x.name, dd.date);
                   const route = routeFor(x.name, dd.date);
                   const rtBk = c.kind === 'empty' && route == null ? bkFor(x.name, dd.date) : undefined;
                   const lm = x.left ? markOf(x.name, dd.day) : null;

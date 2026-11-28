@@ -4,6 +4,7 @@ import { portalToSchedule } from './waves.js';
 import { preflightNames, resolveFuzzy, matchName } from './names.js';
 import { normPref, weekUnavailable, onWeekendDays } from './driver-prefs.js';
 import { locksForBuild, lockList } from './locks.js';
+import { driverIds, currentName, renamePrefs, oldNameRows, oldNameLine } from './driver-identity.js';
 import { parseISODate, addDays, toISODate } from './weeks.js';
 
 const isoPlus = (iso, n) => (iso ? toISODate(addDays(parseISODate(iso), n)) : '');
@@ -112,9 +113,12 @@ function dayWaves(rows) {
 //   timeoffFailed:bool,                                     the time-off read failed: build without it
 //   weekLocks:{"<ISO>|<name>": lock} | null, locksFailed:bool  this week's locked days (lib/locks.js)
 //   nameAliases:{ [normName]: rosterName },                 confirmed name matches (optional)
+//   driverInfo:{ name: {tid, aliases?} } | null,            dispatch/lists.driverInfo: a record filed under a
+//                                                           renamed driver's old name is theirs (#1714)
 // }
 export function assembleConfig(state) {
   const warnings = [];
+  const ids = driverIds(state.driverInfo);
   const roster = state.availabilityRosterNames || [];
   const tierByDriver = state.tierByDriver || {};
   const standing = state.standing || {};
@@ -184,8 +188,15 @@ export function assembleConfig(state) {
   // day: with a trainer the manager picked it replaces any pair for that trainee (picked 'manual'); without one
   // the trainee's pair here (or a new Auto one) trains on that date. "Copy Amazon's schedule exactly" takes
   // Amazon's sheet as is, so it builds without them.
-  const lk = locksForBuild(exactUsed ? {} : state.weekLocks, state.week?.startISO, roster, state.nameAliases || {});
+  const lk = locksForBuild(exactUsed ? {} : state.weekLocks, state.week?.startISO, roster, state.nameAliases || {}, ids);
   if (state.locksFailed) warnings.push(LOCKS_FAILED_MSG);
+  // read-only: what this week still has under a renamed driver's old name (the build uses it for the current name)
+  const wk0 = state.week?.startISO || '', wk6 = isoPlus(wk0, 6);
+  const inWeek = (m) => Object.fromEntries(Object.entries(m || {}).filter(([, x]) => x && (x.day || x.date) >= wk0 && (x.day || x.date) <= wk6));
+  for (const r of oldNameRows(ids, { timeoff: state.timeoffFailed ? null : inWeek(state.weekTimeoff),
+    locks: exactUsed ? null : inWeek(state.weekLocks), prefs: state.driverPrefsFailed ? null : state.driverPrefs })) {
+    warnings.push(oldNameLine(r));
+  }
   if (exactUsed && lockList(state.weekLocks, state.week?.startISO).length) {
     warnings.push(`"Copy Amazon's schedule exactly" is on — this week's locked days aren't used.`);
   }
@@ -294,7 +305,7 @@ export function assembleConfig(state) {
   // --- Driver preferences + requested days off (2026-10-09) ---
   // Names map to this week's roster spelling when they match one driver; the rest
   // go through as-is (the solver skips + lists them, never a strict_names error).
-  const prefs = buildPrefKeys(state, roster, exclude, bench, closed);
+  const prefs = buildPrefKeys(state, roster, exclude, bench, closed, ids);
   // --- a last day inside the week (roster endDate, card #1733 — lib/inactive.js lastDaysInWeek): every day
   // after it is a HARD day off ('left'), whatever else the driver asked for; a lock there is dropped ---
   for (const [nm, end] of Object.entries(state.leftAfter || {})) {
@@ -394,15 +405,16 @@ export function assembleConfig(state) {
 // driver_soft_max_days {name: n} / prefer_ot [name] (2026-10-19): SOFT -- the builder tries, may go over.
 // (unmatched = not on this week's roster; excluded / benched are left out).
 // A failed read of one source still applies the other.
-function buildPrefKeys(state, roster, exclude, bench, closed = []) {
+function buildPrefKeys(state, roster, exclude, bench, closed = [], ids = null) {
   const out = { extra_unavailable: {}, driver_max_days: {}, driver_soft_max_days: {}, driver_max_row: {}, keep_together: [],
     prefer_ot: [], prefer_days: {}, like_days: {}, info: { off: {}, limits: {}, unmatched: [] } };
   const startISO = state.week?.startISO;
-  const doc = state.driverPrefsFailed ? null : state.driverPrefs;
+  // a renamed driver: the current name's own preference wins over one still under the old name (#1714)
+  const doc = state.driverPrefsFailed ? null : renamePrefs(state.driverPrefs, ids);
   const timeoff = state.timeoffFailed ? null : state.weekTimeoff;
   if (!startISO || (!doc && !timeoff)) return out;
   const aliases = state.nameAliases || {};
-  const toRoster = (n) => matchName(n, roster, aliases).match || String(n).trim();
+  const toRoster = (n) => { const c = currentName(ids, n); return matchName(c, roster, aliases).match || c; };
   const onRoster = new Set(roster);
   const unmatched = new Set();
   const take = (n) => {                     // roster name to use, or null to skip (excluded / benched)
@@ -412,7 +424,7 @@ function buildPrefKeys(state, roster, exclude, bench, closed = []) {
     return r;
   };
 
-  for (const [nm, days] of Object.entries(weekUnavailable(doc, timeoff, startISO))) {
+  for (const [nm, days] of Object.entries(weekUnavailable(doc, timeoff, startISO, ids))) {
     const r = take(nm);
     if (!r) continue;
     const eu = (out.extra_unavailable[r] = out.extra_unavailable[r] || {});

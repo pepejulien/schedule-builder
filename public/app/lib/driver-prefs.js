@@ -24,6 +24,7 @@
 // Requested days off come from api.watchTimeoff: {"<ISO day>|<name>": {name, day, note, by, at}}.
 import { DAYS } from './waves.js';
 import { parseISODate, toISODate, addDays } from './weeks.js';
+import { currentName, loadDriverIds, renamePrefs } from './driver-identity.js';
 
 export const PREFS_KEY = 'standing/drivers.json';
 export const WHY_LABEL = { timeoff: 'Asked off', days: "Can't work", weekend: 'Off weekend', altday: 'Off every other week',
@@ -137,11 +138,15 @@ export function onWeekendDays(pref, weekStartISO) {
 // Everyone's unavailable days for one week:
 //   { [name]: { [Day]: { why: 'timeoff' | 'days' | 'weekend', note? } } }
 // A requested day off wins over a preference. Names match case-insensitively (the first spelling seen is kept).
-export function weekUnavailable(prefsDoc, timeoff, weekStartISO) {
+// ids (optional, lib/driver-identity.js driverIds): a record filed under a renamed driver's old name lands on their
+// current name (request #1714).
+export function weekUnavailable(prefsDoc, timeoff, weekStartISO, ids = null) {
   const out = {};
   if (!isISO(weekStartISO)) return out;
+  if (ids) prefsDoc = renamePrefs(prefsDoc, ids);   // the current name's own preference wins over an old name's
   const keyOf = new Map();        // folded name -> the key used in out
-  const slot = (name) => {
+  const slot = (raw, tid) => {
+    const name = currentName(ids, raw, tid);
     const f = fold(name);
     if (!keyOf.has(f)) { keyOf.set(f, String(name).trim()); out[String(name).trim()] = {}; }
     return out[keyOf.get(f)];
@@ -157,7 +162,7 @@ export function weekUnavailable(prefsDoc, timeoff, weekStartISO) {
     if (!t || !t.name || !isISO(t.day) || t.day < weekStartISO || t.day > end) continue;
     if (t.closed) continue;     // closed by the hub: the driver left (2026-11-22) — kept as history, never reopened
     const note = typeof t.note === 'string' ? t.note.trim() : '';
-    slot(t.name)[DAYS[parseISODate(t.day).getDay()]] = note ? { why: 'timeoff', note } : { why: 'timeoff' };
+    slot(t.name, t.tid)[DAYS[parseISODate(t.day).getDay()]] = note ? { why: 'timeoff', note } : { why: 'timeoff' };
   }
   for (const k of Object.keys(out)) if (!Object.keys(out[k]).length) delete out[k];
   return out;
@@ -290,6 +295,7 @@ export function markActive(roster, list) {
 // No `active` field on any entry = the active list couldn't be read.
 export async function loadDriverRoster({ active = false } = {}) {
   let activeP = Promise.resolve(null);
+  const idsP = active ? loadDriverIds() : Promise.resolve(null);     // Transporter IDs + old names (#1714)
   if (active) {
     try { const api = await import('../api.js'); activeP = api.activeDriversOnce(); } catch { /* no list */ }
   }
@@ -325,7 +331,9 @@ export async function loadDriverRoster({ active = false } = {}) {
       for (const x of getState()?.wizard?.availability?.rosterNames || []) add(typeof x === 'string' ? x : x && x.name, null);
     }
   } catch { /* names from the prefs doc only */ }
-  for (const name of Object.keys((await loadDriverPrefs()).drivers)) add(name, null);
+  // a preference filed under a renamed driver's old name is listed under the current one (#1714)
+  const ids = await idsP;
+  for (const name of Object.keys((await loadDriverPrefs()).drivers)) add(currentName(ids, name), null);
   const roster = [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
   let list = null;
   try { list = await activeP; } catch { list = null; }

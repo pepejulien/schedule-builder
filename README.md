@@ -78,6 +78,17 @@
 > Published weeks show the 🔒 read-only. `app/lib/locks.js`, `app/live/future-week.js`; tests:
 > `python tests/locked_days_test.py`, `node tests/locks_test.mjs`.
 
+> **Renamed drivers (2026-11-27, request #1714):** days off, Driver preferences, locks and day-off reviews are filed
+> by NAME; when Amazon renames a driver (Cara Lea Amos → Cara Lea Wildman, same Transporter ID) the Hub's roster
+> sync keeps the old name in the roster's `aliases`. `app/lib/driver-identity.js` turns any filed name (+ tid when
+> the record has one) into the CURRENT name — Transporter ID, then the exact current name, then an old name only
+> one driver had — at read time only (nothing stored is rewritten; Remove / a note still go to the record as filed,
+> `filedAs`). Used by the build (extra_unavailable, limits, locks), the Live board's future weeks and locks, the
+> Requests page (before the "drivers who left" filter) and live availability. It reads `dispatch/lists.driverInfo`
+> `{name: {tid, aliases}}` — `aliases` comes from the Hub's dispatch_lists.py; without it only Transporter IDs match.
+> A read-only "Filed under an old name: <old> is now <current> — <what> on <date>" line shows on the Requests page,
+> the not-built week and the build's review step. Test: `node tests/driver_identity_test.mjs`.
+
 > **Drivers who left (2026-11-22, card #1426):** one "inactive driver" test, `app/lib/inactive.js` — roster status
 > former OR Amazon offboarded (= not on Firestore `dispatch/lists.drivers`) OR `driverInfo[name].endDate` before the
 > day. The Live board hides their rows on a week (phone: a day) where they have no work, tags the ones who still

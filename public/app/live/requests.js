@@ -15,7 +15,7 @@ import { setState, toast, useStore } from '../store.js';
 import { Banner, Spinner } from '../ui.js';
 import { canLive, canTimeoff, watchTimeoff, saveTimeoff, clearTimeoff, liveWeeks, liveWeek, watchLiveWeek,
   watchLiveSummary, canWatchSummary, canOffers, watchOffers, canReviews, watchReviews, decideReview,
-  canBlocks, watchBlocked, blockDay, unblockDay, activeListOnce } from '../api.js';
+  canBlocks, watchBlocked, blockDay, unblockDay, activeListOnce, watchLocks } from '../api.js';
 import { loadDriverRoster, loadDriverPrefs } from '../lib/driver-prefs.js';
 import { inactiveIndex } from '../lib/inactive.js';
 import { toISODate } from '../lib/weeks.js';
@@ -23,7 +23,9 @@ import { useTakesMap, OfferForm, OfferRow, CancelledToggle } from './offers.js';
 import { dayLabel, offerDays } from './offers-model.js';
 import { fold, shiftISO, sundayOf, rangeOf, weeksBetween, askedLabel, conflictsOf,
   monthOf, shiftMonth, longDate, monthGrid, dayViews, refusedText, reviewsWaiting, applyProblem, denyReason,
-  reviewActions, CALL_OFF_WHY, BLOCKED_WARN, BLOCK_REASON_MAX, blockReason, blockedOf, offMode, bothLine, withoutGone } from './requests-model.js';
+  reviewActions, CALL_OFF_WHY, BLOCKED_WARN, BLOCK_REASON_MAX, blockReason, blockedOf, offMode, bothLine, withoutGone,
+  renameOffByWeek, renameReviews, oldNames } from './requests-model.js';
+import { loadDriverIds, oldNameLine } from '../lib/driver-identity.js';
 
 // Drivers who left (2026-11-22, card #1511): the roster's active list, read once for the page and the nav badge
 // (again after a few minutes) -> gone(name, tid, date). Until it answers (or when it can't be read) nobody is gone.
@@ -41,6 +43,16 @@ function useGone() {
     return () => { alive = false; };
   }, []);
   return gone;
+}
+// The roster's Transporter IDs + old names (#1714, lib/driver-identity.js) -> ids | null (not read yet / can't be)
+function useIds() {
+  const [ids, setIds] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    loadDriverIds().then((x) => { if (alive) setIds(x); }, () => {});
+    return () => { alive = false; };
+  }, []);
+  return ids;
 }
 
 // "Off counts:" Requested / Weekly preference / Both (Jose 2026-10-19): remembered per browser (default
@@ -97,6 +109,8 @@ function makeFeed(watch) {
 const subOff = makeFeed((week, cb) => watchTimeoff(week, (d) => cb(d && typeof d === 'object' ? d : null)));
 const subSm = makeFeed(watchSummary);
 const subOffers = makeFeed((week, cb) => watchOffers(week, cb));
+// locked days of a week (only for the "filed under an old name" warning, #1714)
+const subLocks = makeFeed((week, cb) => watchLocks(week, cb));
 // day-off reviews for a day range: key "from|to" ('' = no bound)
 const subReviews = makeFeed((key, cb) => { const [f, t] = key.split('|'); return watchReviews(f || null, t || null, cb); });
 // blocked days for a day range: key "from|to" -> {day: entry} | null (read failed)
@@ -122,7 +136,8 @@ export function useConflictCount() {
   const off = useFeed(subOff, weeks), sm = useFeed(subSm, weeks);
   const rk = `${today}|`;
   const rv = useFeed(subReviews, canLive() && canReviews() ? [rk] : []);
-  const open = withoutGone(off, rv[rk], useGone(), today);     // drivers who left don't count (2026-11-22)
+  const ids = useIds();                                         // a renamed driver's old name is theirs (#1714)
+  const open = withoutGone(renameOffByWeek(off, ids), renameReviews(rv[rk], ids), useGone(), today);     // drivers who left don't count (2026-11-22)
   return conflictsOf(open.off, sm, today, open.reviews).drivers + reviewsWaiting(open.reviews, today).n;
 }
 
@@ -206,7 +221,7 @@ function OffRow({ r, label }) {
   const remove = async () => {
     if (!window.confirm(`Remove ${r.name}'s day off on ${label}?${r.src.app ? ' They asked for it in the drivers\' app.' : ''}`)) return;
     setBusy(true);
-    try { await clearTimeoff(r.week, r.name, r.day); toast('Day off removed'); }
+    try { await clearTimeoff(r.week, r.filedAs || r.name, r.day); toast('Day off removed'); }
     catch { toast("Couldn't remove it — check your connection and try again.", 'err'); setBusy(false); }
   };
   return html`<li class="rq-row">
@@ -463,12 +478,12 @@ export function Requests() {
   const [mode, setModeState] = useState(readOffMode);
   const setMode = (m) => { const v = offMode(m); setModeState(v); saveOffMode(v); };
   const [prefs, setPrefs] = useState(null);
+  // read once: the weekly counts use it, and so does the "filed under an old name" warning (#1714)
   useEffect(() => {
-    if (mode === 'requested' || prefs) return undefined;
     let alive = true;
     loadDriverPrefs().then((p) => { if (alive) setPrefs(p); }).catch(() => {});
     return () => { alive = false; };
-  }, [mode]);
+  }, []);
   // #requests/YYYY-MM-DD (app.js puts the day here): pick it once, then clear it
   const deep = useStore((st) => st.requestsDay);
   useEffect(() => {
@@ -482,6 +497,7 @@ export function Requests() {
     return () => { alive = false; };
   }, []);
   const gone = useGone();
+  const ids = useIds();
 
   // a tap on a day: on a phone (the panel is under the calendar) bring the panel into view
   const panelRef = useRef(null);
@@ -503,6 +519,7 @@ export function Requests() {
   const bkSel = sel < grid.cells[0].date || sel > grid.cells[41].date ? `${sel}|${sel}` : rkMonth;
   const bk = useFeed(subBlocked, canLive() && canBlocks() ? [...new Set([rkMonth, bkSel])] : []);
   const blocked = { ...(bk[rkMonth] || {}), ...(bk[bkSel] || {}) };
+  const lockWeeks = useFeed(subLocks, canLive() ? weeks.filter((w) => w >= sundayOf(today)) : []);
   useEffect(() => {
     if (!tap) return;
     if (window.innerWidth < 1000 && panelRef.current) panelRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -513,7 +530,9 @@ export function Requests() {
   // the active roster (no `active` marks = the active list couldn't be read: everyone on it)
   const activeNames = (roster.some((r) => 'active' in r) ? roster.filter((r) => r.active) : roster).map((r) => r.name);
   // drivers who left: their days off and reviews from today on drop out (withoutGone; past ones stay as history)
-  const open = withoutGone(off, reviews, gone, today);
+  // a renamed driver's days off / reviews under the old name count for the current one (#1714) — before withoutGone
+  const open = withoutGone(renameOffByWeek(off, ids), renameReviews(reviews, ids), gone, today);
+  const filedOld = oldNames(ids, { offByWeek: off, reviews, locksByWeek: lockWeeks, prefs }, today);
   const src = { offByWeek: open.off, smByWeek: sm, offers, takesById, reviews: open.reviews, blocked,
     prefs: mode !== 'requested' ? prefs : null, activeNames: roster.length ? activeNames : null };
   const filter = { show, driver, counts: mode };
@@ -544,6 +563,12 @@ export function Requests() {
         <b>${rw.n} day-off review${rw.n === 1 ? '' : 's'} waiting —</b>
         ${rw.groups.map((g) => html`<button class="link rq-alert-it" title="Show this day" onClick=${() => pick(g.date)}>${g.label}: ${g.names.join(', ')}</button>`)}
       </div>` : ''}
+    </div>` : ''}
+    ${filedOld.length ? html`<div class="card rq-oldnames" role="status" data-spark="rq-oldnames">
+      <b>A driver's name changed — these are still filed under the old name.</b>
+      <span class="muted"> The schedule counts them for the new name; nothing was changed.</span>
+      <ul class="rq-list">${filedOld.map((r) => html`<li key=${r.old + r.what + r.date}>${r.date
+        ? html`<button class="link" title="Show this day" onClick=${() => pick(r.date)}>${oldNameLine(r)}</button>` : oldNameLine(r)}</li>`)}</ul>
     </div>` : ''}
     <datalist id="rq-names">${names.map((n) => html`<option value=${n} />`)}</datalist>
     <div class="rq-layout">

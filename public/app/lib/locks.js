@@ -8,6 +8,7 @@
 //           shift ('route' | 'meeting' | 'dispatch', 2026-11-24), time ('' = any | 'h:mm AM'), label (meeting name)}
 //   locks = {"<date>|<driverKey>": lock}
 import { matchName } from './names.js';
+import { currentName } from './driver-identity.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // name matching as the board does it: case and accents don't count ("jose" finds "José")
@@ -75,17 +76,19 @@ export const foldName = fold;
 
 // What a lock on (name, date) runs into: a day off on file (schedule_timeoff: approved) or a day-off review the
 // Driver app sent (timeoff_reviews: pending or approved). -> [{kind: 'timeoff' | 'review', status, note, text}]
-// timeoff = {"<ISO>|<name>": {name, day, note}}; reviews = [{name, day, status, note}].
-export function lockConflicts(name, date, { timeoff, reviews } = {}) {
-  const f = fold(name);
+// timeoff = {"<ISO>|<name>": {name, day, note}}; reviews = [{name, tid, day, status, note}]; ids (optional,
+// lib/driver-identity.js): a day off or review filed under a renamed driver's old name counts for them (#1714).
+export function lockConflicts(name, date, { timeoff, reviews, ids } = {}) {
+  const cur = (n, tid) => fold(currentName(ids, n, tid));
+  const f = cur(name);
   const out = [];
   for (const t of Object.values(timeoff || {})) {
-    if (t && t.day === date && fold(t.name) === f) {
+    if (t && t.day === date && cur(t.name, t.tid) === f) {
       out.push({ kind: 'timeoff', status: 'approved', note: String(t.note || '').trim(), text: 'approved time off' });
     }
   }
   for (const r of reviews || []) {
-    if (!r || r.day !== date || fold(r.name) !== f || (r.status !== 'pending' && r.status !== 'approved')) continue;
+    if (!r || r.day !== date || cur(r.name, r.tid) !== f || (r.status !== 'pending' && r.status !== 'approved')) continue;
     if (r.status === 'approved' && out.some((x) => x.kind === 'timeoff')) continue;   // the same day off, applied
     out.push({ kind: 'review', status: r.status, note: String(r.note || '').trim(),
       text: r.status === 'pending' ? 'a time-off request waiting for review' : 'approved time off (Driver app)' });
@@ -106,8 +109,9 @@ export function conflictQuestion(list, date) {
 //   pairs  [{trainer, trainee, day, manual: true}]       training with a trainer the manager picked
 //   autos  [{trainee, day}]                              training, the builder picks the trainer
 //   unmatched [name]                                     not on this week's roster (still passed: the build says so)
-export function locksForBuild(locks, weekISO, roster, aliases = {}) {
-  const toRoster = (n) => matchName(n, roster, aliases).match;
+// ids (optional, lib/driver-identity.js): a lock filed under a renamed driver's old name is theirs (#1714).
+export function locksForBuild(locks, weekISO, roster, aliases = {}, ids = null) {
+  const toRoster = (n) => matchName(currentName(ids, n), roster, aliases).match;
   const out = { locked_days: [], pairs: [], autos: [], unmatched: [] };
   for (const l of lockList(locks, weekISO)) {
     const name = toRoster(l.driverKey);

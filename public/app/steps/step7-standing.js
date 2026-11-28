@@ -9,6 +9,7 @@ import { readDriverPrefs } from '../lib/driver-prefs.js';
 import { AUTO_TRAINER, trainerRotation } from '../lib/config-assemble.js';
 import { resolveFuzzy } from '../lib/names.js';
 import { loadDriverRoster } from '../lib/driver-prefs.js';
+import { loadDriverInfo } from '../lib/driver-identity.js';
 
 export const DEFAULT_STANDING = {
   exclude: ['Zackary McDonald', 'Rachel Rhoades', 'Greyson Turner'],
@@ -67,7 +68,8 @@ export function ensureDriverPrefs({ force = false } = {}) {
     try { doc = await readDriverPrefs(); } catch { failed = true; }
     let aliases = getState().wizard.nameAliases || {};
     try { const a = await storeGet('standing/aliases.json'); if (a && typeof a === 'object') aliases = a; } catch { /* keep */ }
-    const patch = { driverPrefs: doc, driverPrefsFailed: failed, nameAliases: aliases };
+    // the roster's Transporter IDs + old names (#1714; null = couldn't read: records match by name as before)
+    const patch = { driverPrefs: doc, driverPrefsFailed: failed, nameAliases: aliases, driverInfo: await loadDriverInfo() };
     const w = getState().wizard;
     if (weekISO && (force || w.timeoffFailed || w.weekTimeoffISO !== weekISO || !w.weekTimeoff)) {
       let t = null;

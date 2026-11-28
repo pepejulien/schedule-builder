@@ -25,6 +25,7 @@ function freshWizard() {
     driverPrefsFailed: false,      // the prefs read failed -> build without them, warn
     timeoffFailed: false,          // the time-off read failed / timed out -> build without it, warn
     nameAliases: {},               // confirmed name matches (standing/aliases.json)
+    driverInfo: null,              // live: dispatch/lists.driverInfo — Transporter IDs + old names (ensureDriverPrefs, #1714)
     build: idleBuild(),
   };
 }
@@ -92,6 +93,7 @@ export function hydrateWizard(wizard) {
   merged.weekTimeoffISO = null;
   merged.driverPrefsFailed = false;
   merged.timeoffFailed = false;
+  merged.driverInfo = null;
   // A 'building' status saved mid-build has no live engine after a page reload,
   // so nothing would ever finish it — reset to 'idle' so the user sees the
   // Build button instead of a frozen spinner.
