@@ -124,7 +124,7 @@ export function ConfirmOverride({ req, onCancel, onConfirm }) {
   const first = req.name.trim().split(/\s+/)[0];
   const what = ROLE_WORDS[req.role] || 'a backup';
   const why = req.reasons[0] || 'marked Unavailable that day';
-  return html`<div class="edit-overlay" onClick=${(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+  return html`<div class="edit-overlay confirm-overlay" onClick=${(e) => { if (e.target === e.currentTarget) onCancel(); }}>
     <div class="edit-modal card override-modal">
       <h3>⚠ ${req.name} is OFF on ${req.day}</h3>
       <p><b>${why[0].toUpperCase() + why.slice(1)}.</b> You're about to give them ${what} anyway.</p>
@@ -145,7 +145,7 @@ export function LimitConfirm({ req, onCancel, onConfirm }) {
   const first = req.name.trim().split(/\s+/)[0];
   const six = req.limits.some((l) => /^6-day/.test(l));
   const what = ROLE_WORDS[req.role] || 'a backup';
-  return html`<div class="edit-overlay" onClick=${(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+  return html`<div class="edit-overlay confirm-overlay" onClick=${(e) => { if (e.target === e.currentTarget) onCancel(); }}>
     <div class="edit-modal card override-modal limit-modal">
       <h3>⚠ ${six ? `${req.name} will be scheduled for a 6-day` : `${req.name} goes over the usual limits`}</h3>
       <p>Giving ${first} ${what} on <b>${req.day}</b> means:</p>

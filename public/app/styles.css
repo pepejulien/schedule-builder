@@ -364,6 +364,13 @@ tr.cand-row.unavail td:first-child { box-shadow: inset 3px 0 0 var(--err); }
 .slot-btn.unavail:hover { background: #fbd3ce; }
 .override-modal { border-top: 5px solid var(--err); }
 .override-modal h3 { color: var(--err); }
+/* Confirm pop-ups (day off, 6-day / overtime): above the day panel, which they dim; the card itself is solid (2026-11-30) */
+.confirm-overlay { z-index: 70; background: rgba(15, 23, 36, .62); }
+.confirm-overlay .override-modal { background: #fff; opacity: 1; border: 1px solid #c9ccd3; border-top: 5px solid var(--err);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 18px 60px rgba(0,0,0,.45); }
+.confirm-overlay .limit-modal { border-top-color: #df7332; }
+.confirm-overlay .override-modal p, .confirm-overlay .override-modal li { color: var(--ink); }
+.confirm-overlay .override-modal .hint, .confirm-overlay .override-modal .muted { color: var(--ink2); }
 li.edit-override { color: #8a231c; font-weight: 600; }
 
 /* Build: who trains whom, above the downloads */
