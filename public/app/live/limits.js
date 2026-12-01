@@ -200,6 +200,13 @@ export function openTodayRisk(d, days, today, lim, now = Date.now()) {
   const worked = new Set([...Object.keys(dh).filter((k) => Number(dh[k]) > 0), ...(d.worked_dates || [])]);
   let inRow = 1;
   while (inRow < HARD_RUN && worked.has(toISODate(addDays(parseISODate(today), -inRow)))) inRow++;
+  // "Nth day in 7" under Today only when TODAY is that day: the 7 days ending today (today counted).
+  // `six` also catches a stretch whose extra day is a day still to come this week (a scheduled
+  // day, not today) — the Days column and the shaking cell show that; the Today line stopped
+  // saying it (Jose 2026-11-30: dispatch read it as "today he breaks the rule").
+  let back7 = 1;
+  for (let i = 1; i < 7; i++) if (worked.has(toISODate(addDays(parseISODate(today), -i)))) back7++;
+  const sixNow = back7 > ((lim.max_days_in_7) || 5);
   if (inRow >= HARD_RUN) {
     return { date: today, over, six, near, room: rm.room, check: false, days7, by: null, none: false,
       cant: true, inRow, day12: null, level: 'bad', texts: ["can't work today - 7th day in a row"] };
@@ -213,7 +220,7 @@ export function openTodayRisk(d, days, today, lim, now = Date.now()) {
     const c = clockOutBy(clockIn, maxDay);
     day12 = { by: c.by, limit: c.limit, due: nowMin >= c.by - 60 };
   }
-  if (!over && !six && !near && !(day12 && day12.due)) return null;
+  if (!over && !sixNow && !near && !(day12 && day12.due)) return null;
   let by = null, none = false;
   const check = (over || near) && !m;
   if ((over || near) && m) {
@@ -225,11 +232,11 @@ export function openTodayRisk(d, days, today, lim, now = Date.now()) {
   if (by != null) texts.push(none ? 'no hours left today' : `RTS & clock out by ${hm(by)}`);
   if (check) texts.push('near 60h - no start time, check by hand');
   if (day12 && day12.due) texts.push(`12-hour day - RTS & clock out by ${hm(day12.by)}`);
-  if (six) texts.push(`${days7}th day in 7`);
+  if (sixNow) texts.push(`${back7}th day in 7`);
   // past the RTS time (additive, 2026-10-10)
   const pastDue = (by != null && !none && nowMin > by) || !!(day12 && day12.due && nowMin > day12.by);
   const level = over || none || check || pastDue ? 'bad' : 'warn';
-  return { date: today, over, six, near, room: rm.room, check, days7, by, none, cant: false, inRow, day12, level, pastDue, texts };
+  return { date: today, over, six, sixNow, back7, near, room: rm.room, check, days7, by, none, cant: false, inRow, day12, level, pastDue, texts };
 }
 
 // What actual hours each loaded week used (live board compares, and reloads when they change).

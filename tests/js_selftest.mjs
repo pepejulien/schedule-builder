@@ -421,6 +421,24 @@ eq('joinChunks unquoted cell', joinChunks('enc1:AAAA'), { payload: 'enc1:AAAA', 
     ['near 60h - no start time, check by hand']);
   // not open today: nothing
   eq('room 10.5, clocked out: not listed', openTodayRisk({ ...base, open_dates: [] }, days, T, lim), null);
+  // (2026-11-30) 6 days in a 7-day stretch only because of days still to come: today is his 3rd
+  // day in 7, so the Today line says nothing about it (Shawn Newlon on the Live board)
+  {
+    const sh = { name: 'Shawn Later', cells: { Tue: '10:25 AM', Wed: '10:25 AM', Thu: '10:25 AM', Fri: '10:25 AM', Sat: '10:25 AM', Mon: '10:25 AM' },
+      open_dates: [T], rt_start: { [T]: '10:05' },
+      day_hours: { '2026-10-05': 8, '2026-10-06': 8, '2026-10-07': 8, [T]: 10, '2026-10-09': 10, '2026-10-10': 10 },
+      worked_dates: ['2026-10-05', '2026-10-06', '2026-10-07', T, '2026-10-09', '2026-10-10'], act_dates: ['2026-10-05', '2026-10-06', '2026-10-07', T] };
+    const rs = runRisk(sh, days, T, lim);
+    ok('later 6th: the stretch is 6 in 7', rs && rs.hot.length > 0);
+    const s2 = openTodayRisk(sh, days, T, lim, new Date(`${T}T08:00:00`));
+    ok('later 6th: no "6th day in 7" under Today', !s2 || !s2.texts.some((t) => /day in 7/.test(t)), JSON.stringify(s2));
+    // the real thing: 5 days worked right before today -> today IS the 6th
+    const real = { ...sh, day_hours: { '2026-10-04': 8, '2026-10-05': 8, '2026-10-06': 8, '2026-10-07': 8, [T]: 10 },
+      worked_dates: ['2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07', T] };
+    const old = { ...real, day_hours: { ...real.day_hours, '2026-10-03': 8 }, worked_dates: ['2026-10-03', ...real.worked_dates] };
+    const r6 = openTodayRisk(old, days, T, lim, new Date(`${T}T08:00:00`));
+    ok('today really 6th: says "6th day in 7"', r6 && r6.texts.includes('6th day in 7'), JSON.stringify(r6));
+  }
   // doneDates: open today is not done; other act_dates are
   eq('doneDates: open today removed', [...doneDates(base, T)].sort(), ['2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07']);
   eq('doneDates: no open_dates -> act_dates', [...doneDates({ ...base, open_dates: [] }, T)].length, 5);
