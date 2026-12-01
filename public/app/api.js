@@ -295,11 +295,33 @@ export async function importSettings(data) {
 }
 
 // -------------------------------------------------------- screenshot parse --
-// Netlify Function only (it holds the Anthropic key). Not on Firebase yet.
-export const canParseScreenshot = () => !onFirebase();
+// Netlify: its parse-screenshot function. Firebase (2026-12-01): the sched_read_screenshot Cloud
+// Function through jajb.js (an older jajb.js without it hides the button, as before).
+export const canParseScreenshot = () => !onFirebase() || typeof window.JAJB.readScheduleScreenshot === 'function';
+
+// a big screenshot is shrunk to a JPEG (≤ 2400 px) so it fits the AI's 5 MB per-image limit
+async function shrinkImage(base64, mediaType) {
+  if (base64.length < 4_000_000) return { base64, mediaType };
+  const img = new Image();
+  img.src = `data:${mediaType};base64,${base64}`;
+  await img.decode();
+  const s = Math.min(1, 2400 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return { base64: c.toDataURL('image/jpeg', 0.9).split(',')[1], mediaType: 'image/jpeg' };
+}
 
 export async function parseScreenshot(base64, mediaType) {
-  if (onFirebase()) throw new Error('Reading a screenshot isn\'t on the new site yet — type the counts, or pre-fill from last week.');
+  if (onFirebase()) {
+    if (!canParseScreenshot()) throw new Error('Reading a screenshot isn\'t available — reload the page, or type the counts.');
+    const img = await shrinkImage(base64, mediaType);
+    try {
+      return await window.JAJB.readScheduleScreenshot({ image_base64: img.base64, media_type: img.mediaType });
+    } catch (err) {
+      throw new Error((err && err.message ? err.message : 'Could not read the screenshot') + ' — enter the counts manually.');
+    }
+  }
   const res = await req('parse-screenshot', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
