@@ -38,14 +38,47 @@ function DayPicker({ days, onChange }) {
       <input type="checkbox" checked=${days.includes(d)} onChange=${() => toggle(d)} style="display:none"/>${d}</label>`)}</div>`;
 }
 
-// Load the saved standing settings (exclusions, trainers, dispatch...) into
-// the build if this session hasn't yet — so skipping this step never drops
-// them. Safe to call repeatedly.
-export async function ensureStanding() {
-  if (getState().wizard.standing) return;
-  const standing = await readStanding();
-  if (!getState().wizard.standing) setWizard({ standing });
+// Load the saved standing settings (exclusions, trainers, dispatch...) into the build. They live in
+// the shared database (Firestore schedule/standing), not in this browser: the first call on each page
+// load reads them again, so a copy kept in this browser's draft (or a Hub draft) never hides what
+// someone changed on another computer (Jose 2026-11-30). `force` reads them again anyway (each build).
+// A failed read keeps whatever this tab already has (or the defaults). Safe to call repeatedly.
+let readThisPage = false;
+let edits = 0;
+export async function ensureStanding({ force = false } = {}) {
+  if (getState().wizard.standing && readThisPage && !force) return;
+  await flushStanding();                       // an edit waiting to save goes out first
+  const editsBefore = edits;
+  let cfg, hasPrefs = !!getState().wizard.standing?.hasPrefs;
+  try { cfg = await storeGet('standing/config.json'); } catch { cfg = undefined; }
+  try { hasPrefs = !!(await storeGet('standing/prefs.csv')); } catch { /* keep */ }
+  if (edits !== editsBefore) return;          // edited meanwhile: keep the edit (it saves by itself)
+  if (cfg !== undefined) {
+    readThisPage = true;
+    setWizard({ standing: { ...DEFAULT_STANDING, ...(cfg || {}), hasPrefs } });
+  } else if (!getState().wizard.standing) {
+    setWizard({ standing: await readStanding() });
+  }
 }
+
+// Every edit on this page saves to the shared database by itself, a moment after the last change.
+let saveTimer = null;
+let saving = Promise.resolve(true);
+function saveStandingNow() {
+  clearTimeout(saveTimer); saveTimer = null;
+  const st = getState().wizard.standing;
+  if (!st) return saving;
+  const { hasPrefs: _h, ...toSave } = st;
+  saving = saving.then(() => storePutJSON('standing/config.json', toSave)
+    .then(() => { readThisPage = true; return true; }, () => false));
+  return saving;
+}
+function scheduleStandingSave(onDone) {
+  edits++;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { saveStandingNow().then(onDone); }, 700);
+}
+function flushStanding() { return saveTimer ? saveStandingNow() : saving; }
 
 // Load the Drivers-page preferences and this week's requested days off into
 // the build. Prefs are read every call (they change on another page); time off
@@ -73,6 +106,7 @@ export function Step7Standing() {
   const weekRoster = avail?.rosterNames || [];
   const roster = weekRoster.length ? weekRoster : activeNames;
   const [hasPrefs, setHasPrefs] = useState(false);
+  const [saveState, setSaveState] = useState('');   // '' | 'saving' | 'saved' | 'failed'
 
   useEffect(() => {
     if (weekRoster.length) return;
@@ -84,7 +118,7 @@ export function Step7Standing() {
 
   useEffect(() => {
     (async () => {
-      await ensureStanding();
+      await ensureStanding({ force: true });
       setHasPrefs(!!getState().wizard.standing?.hasPrefs);
       try { const p = await storeGet('standing/prefs.csv'); setHasPrefs(!!p); } catch { setHasPrefs(false); }
       try {
@@ -96,15 +130,21 @@ export function Step7Standing() {
 
   if (!standing) return html`<div class="card"><p>Loading standing settings…</p></div>`;
 
-  const set = (patch) => setWizard((w) => ({ standing: { ...w.standing, ...patch } }));
+  const set = (patch) => {
+    setWizard((w) => ({ standing: { ...w.standing, ...patch } }));
+    setSaveState('saving');
+    scheduleStandingSave((ok) => setSaveState(ok ? 'saved' : 'failed'));
+  };
   // roster + any standing names not on this week's roster, for the dropdowns.
   const nameOptions = [...new Set([...roster, ...standing.exclude, ...standing.bench,
     ...Object.keys(standing.dispatch), ...standing.trainers])].sort();
 
   const save = async () => {
-    const { hasPrefs: _h, ...toSave } = standing;
-    try { await storePutJSON('standing/config.json', toSave); toast('Standing settings saved'); }
-    catch { toast('Could not save settings', 'err'); }
+    setSaveState('saving');
+    const ok = await saveStandingNow();
+    setSaveState(ok ? 'saved' : 'failed');
+    if (!ok) toast('Could not save settings', 'err');
+    return ok;
   };
 
   const dispatchRows = Object.entries(standing.dispatch);
@@ -118,7 +158,7 @@ export function Step7Standing() {
   return html`
     <div class="card">
       <h2>Trainers & settings</h2>
-      <p class="hint">These carry over week to week. Edit as needed — changes are saved for next time.</p>
+      <p class="hint">These are shared: every computer that builds the schedule uses the same ones. Changes save by themselves.</p>
 
       <h3>Excluded (removed from the sheet)</h3>
       <p class="hint">Dispatch / management names that should not appear on the schedule at all.</p>
@@ -182,6 +222,9 @@ export function Step7Standing() {
 
       <div class="row" style="margin-top:14px">
         <button onClick=${save}>Save standing settings</button>
+        <span class="hint" style="margin-left:10px">${saveState === 'saving' ? 'Saving…'
+          : saveState === 'saved' ? 'Saved for everyone ✓'
+          : saveState === 'failed' ? html`<b style="color:var(--red, #c0392b)">Not saved — check the connection and press Save</b>` : ''}</span>
       </div>
 
       <${StepNav} onNext=${() => { save(); setWizard({ standing: { ...standing, hasPrefs } }); goStep(4); }} />

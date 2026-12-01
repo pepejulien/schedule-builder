@@ -818,7 +818,7 @@ export function Step9Build() {
   async function runBuild() {
     setWizard({ build: { status: 'building', report: null, xlsx: null, error: null } });
     setProgress({ stage: 'start', detail: 'Preparing…' });
-    await ensureStanding();
+    await ensureStanding({ force: true });      // the shared settings as they are now (another computer may have changed them)
     // never blocks: a failed read builds without them (driverPrefsFailed -> warning)
     try { await ensureDriverPrefs({ force: true }); } catch { /* build without them */ }
     const wizard = getState().wizard;           // fresh, incl. standing + driver prefs just loaded
