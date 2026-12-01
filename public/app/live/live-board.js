@@ -15,7 +15,8 @@ import { setState, setWizard, toast } from '../store.js';
 import { Banner, Spinner, Icon, download } from '../ui.js';
 import { liveRequest, warmup } from '../solver-client.js';
 import { canLive, liveWeeks, liveWeek, watchLiveWeek, watchLiveLog, watchActualHours, watchLiveNotes, saveLiveNote, watchLiveConfirms, saveLiveConfirm, watchLiveAttendance, watchLiveLate, saveLiveLate,
-  watchLiveSummary, canWatchSummary, canOffers, canTrades, activeListOnce, watchLocks, myUid } from '../api.js';
+  watchLiveSummary, canWatchSummary, canOffers, canTrades, activeListOnce, watchLocks, myUid, storeGet } from '../api.js';
+import { notOnWeek } from '../lib/add-to-week.js';
 import { lockOf, lockTip } from '../lib/locks.js';
 import { loadLeftHide, saveLeftHide, leftKeys, newLeftKeys } from './left-hide.js';
 import { driverIds, renameLocks } from '../lib/driver-identity.js';
@@ -57,8 +58,8 @@ const WEEK_HOWTO = 'Drag this button onto your bookmarks bar. Then on Amazon: Sc
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 // the discipline engine's driver key: first|last, letters only (attendance records use it)
 const nameKey = (s) => { const t = String(s || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean); return t.length ? t[0] + '|' + t[t.length - 1] : ''; };
-const MUT = new Set(['apply', 'apply_add', 'apply_wave', 'undo', 'apply_mark', 'clear_mark', 'set_role', 'set_duty', 'set_pair', 'clear_duty', 'set_counts', 'set_left', 'clear_left']);
-const KIND = { apply: 'edit', apply_add: 'extra', apply_wave: 'wave', undo: 'undo', apply_mark: 'mark', clear_mark: 'mark',
+const MUT = new Set(['apply', 'apply_add', 'apply_wave', 'undo', 'apply_mark', 'clear_mark', 'set_role', 'set_duty', 'set_pair', 'clear_duty', 'set_counts', 'set_left', 'clear_left', 'add_driver']);
+const KIND = { apply: 'edit', apply_add: 'extra', add_driver: 'extra', apply_wave: 'wave', undo: 'undo', apply_mark: 'mark', clear_mark: 'mark',
   set_role: 'edit', set_duty: 'duty', set_pair: 'duty', clear_duty: 'duty', set_counts: 'edit', set_left: 'mark', clear_left: 'mark' };
 const MARKS = [
   ['callout', 'Called out', 'They called in and won\'t work.'],
@@ -542,13 +543,16 @@ function CellMenu({ d, day, info, mark, busy, onClose, act, opt, fills, view, ri
 }
 
 // Click on a name: the driver's week, each free day with its waves.
-function WeekShifts({ d, view, opts, busy, onClose, onPick }) {
+// onBackup (the "Add a driver to this week" picker, card #3573): a Backup button on each free day too,
+// and it stays open so several days can be given one after another.
+function WeekShifts({ d, view, opts, busy, onClose, onPick, onBackup }) {
   const first = d.name.split(/\s+/)[0];
   return html`<div class="edit-overlay" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div class="edit-modal card">
-      <h3>Give ${d.name} a shift</h3>
-      <p class="hint">${d.clock_hours ?? d.hours}h this week · most in any 7 days ${d.max7 ?? '—'}h. Pick a wave on a free day —
-        a full wave just gets one more route. To make a backup, click the shift in the table afterwards.</p>
+      <h3>${onBackup ? `${d.name} is on this week — give them shifts` : `Give ${d.name} a shift`}</h3>
+      <p class="hint">${d.clock_hours ?? d.hours}h this week · most in any 7 days ${d.max7 ?? '—'}h. ${onBackup
+        ? 'Pick a wave (a route) or Backup on each day they work — a full wave just gets one more route. Close when done.'
+        : 'Pick a wave on a free day — a full wave just gets one more route. To make a backup, click the shift in the table afterwards.'}</p>
       ${opts && opts.error ? html`<${Banner} kind="err">${opts.error.message}<//>` : ''}
       <div class="lv-week">
         ${view.days.filter((x) => x.open).map((info) => {
@@ -560,13 +564,44 @@ function WeekShifts({ d, view, opts, busy, onClose, onPick }) {
             <div>${k !== 'empty' && k !== 'off'
               ? html`<div style="max-width:150px"><${Block} v=${v} /></div>`
               : html`<${DayShifts} compact name=${d.name} info=${info} road=${dd ? dd.road : null}
-                  fills=${waveFills(view, info.day)} busy=${busy} onPick=${(w) => onPick(info.day, w, dd && dd.road)} />`}</div>
+                  fills=${waveFills(view, info.day)} busy=${busy} onPick=${(w) => onPick(info.day, w, dd && dd.road)} />
+                ${onBackup && dd && dd.backup && dd.backup.status !== 'blocked' ? html`<button class="small lv-bkadd" disabled=${busy}
+                  onClick=${() => onBackup(info.day, dd.backup)}>+ Backup${dd.backup.over_target ? ' (over the day’s backups)' : ''}</button>` : ''}`}</div>
           </div>`;
         })}
       </div>
       <div class="row" style="margin-top:12px">
         <button disabled=${busy} onClick=${onClose}>Close</button>
         ${busy ? html`<span><${Spinner}/> Saving…</span>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+// "Add a driver to this week" (card #3573): the active drivers who aren't rows of the week
+// (lib/add-to-week.js notOnWeek), an "excluded" tag on the standing exclude list's names.
+function AddToWeek({ list, busy, ready, loaded, onClose, onPick }) {
+  const [q, setQ] = useState('');
+  const shown = list.filter((c) => !q.trim() || fold(c.name).includes(fold(q.trim())));
+  return html`<div class="edit-overlay" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div class="edit-modal card">
+      <h3>Add a driver to this week</h3>
+      <p class="hint">Active drivers who aren't on this week. They join this week only — then pick their days.${' '}
+        <b>excluded</b> = on the exclude list: future builds still leave them out.</p>
+      <input type="search" placeholder="Search a driver…" value=${q} onInput=${(e) => setQ(e.target.value)}
+        aria-label="Search a driver by name" style="width:100%;margin-bottom:8px" />
+      ${!loaded ? html`<p class="muted">The active roster couldn't be read — try again in a moment.</p>`
+        : !list.length ? html`<p class="muted">Every active driver is already on this week.</p>`
+        : !shown.length ? html`<p class="muted">No driver matches “${q}”.</p>` : ''}
+      <div class="cand-group">
+        ${shown.map((c) => html`<div class="cand">
+          <button class="cand-pick" disabled=${busy || !ready} onClick=${() => onPick(c)}>+ ${c.name}</button>
+          ${c.excluded ? html`<span class="chip off-chip" title="On the exclude list — added to this week only">excluded</span>` : ''}
+        </div>`)}
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button disabled=${busy} onClick=${onClose}>Close</button>
+        ${busy ? html`<span><${Spinner}/> Saving…</span>` : !ready ? html`<span class="muted"><${Spinner}/> Loading the rules engine…</span>` : ''}
       </div>
     </div>
   </div>`;
@@ -707,7 +742,9 @@ function PickUndo({ picked, busy, onUndo, onGone }) {
 
 // "Who can work extra?" — every driver checked against the rules for one
 // day and role, safest first. picked (optional): the last pick, still undoable (PickUndo).
-function Finder({ view, finder, setFinder, ready, rev, busy, onPick, picked, onUndoPick, onPickGone, gone = () => false }) {
+// extra / onPickExtra (card #3573): active drivers not on the week, below the list (notOnWeek)
+function Finder({ view, finder, setFinder, ready, rev, busy, onPick, picked, onUndoPick, onPickGone, gone = () => false,
+  extra = [], onPickExtra }) {
   const [st, setSt] = useState(null);
   const days = view.days.filter((x) => x.open);
   const info = view.days.find((x) => x.day === finder.day);
@@ -766,6 +803,14 @@ function Finder({ view, finder, setFinder, ready, rev, busy, onPick, picked, onU
         })}
       </div>`;
     })}
+    ${st && st.list && extra.length && onPickExtra ? html`<div class="cand-group">
+      <h4 class="cand-h">Not on this week — added by hand (${extra.length})</h4>
+      ${extra.map((c) => html`<div class="cand">
+        <button class="cand-pick" disabled=${busy} onClick=${() => onPickExtra(c, open > 0)}>+ ${c.name}</button>
+        ${c.excluded ? html`<span class="chip off-chip" title="On the exclude list — added to this week only">excluded</span>` : ''}
+        <span class="cand-hours">joins this week, then gets this ${finder.role === 'road' ? 'route' : 'backup'}</span>
+      </div>`)}
+    </div>` : ''}
     ${picked ? html`<${PickUndo} picked=${picked} busy=${busy} onUndo=${onUndoPick} onGone=${onPickGone} />` : ''}
   </div>`;
 }
@@ -812,6 +857,9 @@ function Board() {
   const [certOf, setCertOf] = useState(null);       // (name, tid) -> "EDV" | "CDV" | "" | null, from dispatch/lists.driverInfo
   const [goneOf, setGoneOf] = useState(() => () => false);   // (name, tid, ISO) -> left the company? (lib/inactive.js)
   const [showGone, setShowGone] = useState(false);  // "Show drivers who left" (2026-11-22): their empty rows too
+  const [active, setActive] = useState(null);       // activeListOnce(): the active drivers (card #3573)
+  const [excl, setExcl] = useState([]);             // standing exclude list, read only (the "excluded" tag)
+  const [extraPick, setExtraPick] = useState(false);   // the "Add a driver to this week" picker open
   const [leftHide, setLeftHideState] = useState(() => loadLeftHide(myUid()));   // the "Left the company" box folded (left-hide.js)
   const setLeftHide = (v) => { setLeftHideState(v); saveLeftHide(myUid(), v); };
   const [idsOf, setIdsOf] = useState(null);         // lib/driver-identity.js driverIds (null = names as filed)
@@ -834,10 +882,13 @@ function Board() {
     let alive = true;
     activeListOnce().then((x) => {
       if (alive && x) setGoneOf(() => inactiveIndex(x));   // the roster, read fresh each time the board opens
+      if (alive && x) setActive(x);                          // "Add a driver to this week" (card #3573)
       if (alive && x) setIdsOf(driverIds(x.info));            // Transporter IDs + old names (#1714)
       if (alive && x && x.info && Object.values(x.info).some((d) => d && 'cert' in d)) setCertOf(() => certIndex(x.info));
     })
       .catch(() => {});
+    // the standing exclude list: only for the "excluded" tag — read here, never written
+    storeGet('standing/config.json').then((c) => { if (alive && c && Array.isArray(c.exclude)) setExcl(c.exclude); }, () => {});
     return () => { alive = false; };
   }, []);
 
@@ -1221,12 +1272,35 @@ function Board() {
   }, [optName, data && data.rev, eng.status]);
 
   // A route in a chosen wave, through whatever pop-ups it needs.
-  function addWave(name, day, wave, road) {
+  // keep: the "Add a driver to this week" picker stays open for the next day (card #3573)
+  function addWave(name, day, wave, road, keep) {
     runConfirmed({ name, day, role: 'road', unavReasons: road && road.status === 'unavail' ? road.reasons : null,
       limits: road && road.limits }, setConfirm, setLimit, async (flags) => {
       const m = await run('apply_add', { name, day, role: 'road', wave, ...flags });
-      if (m.ok) { setCell(null); setAdder(null); } else toast(m.error.message, 'err');
+      if (m.ok) { if (!keep) { setCell(null); setAdder(null); } } else toast(m.error.message, 'err');
     });
+  }
+  // ... or a backup that day (the same pop-ups)
+  function addBackup(name, day, bk) {
+    runConfirmed({ name, day, role: 'backup', unavReasons: bk && bk.status === 'unavail' ? bk.reasons : null,
+      limits: bk && bk.limits }, setConfirm, setLimit, async (flags) => {
+      const m = await run('apply_add', { name, day, role: 'backup', ...flags });
+      if (!m.ok) toast(m.error.message, 'err');
+    });
+  }
+
+  // An active driver who isn't a row of this week (card #3573) joins it by hand — even one on the
+  // exclude list (this week only; the list isn't touched). true = they're a row now.
+  async function addToWeek(c) {
+    const m = await run('add_driver', { name: c.name, ...(c.tid ? { tid: c.tid } : {}),
+      ...(c.hire_date ? { hire_date: c.hire_date } : {}), by_hand: true });
+    if (!m.ok) { toast(m.error.message, 'err'); return false; }
+    return true;
+  }
+  async function pickToWeek(c) {
+    if (!(await addToWeek(c))) return;
+    setExtraPick(false);
+    setAdder({ name: c.name, byHand: true });   // then the days: a wave or Backup each
   }
 
   // Any edit; if the engine asks for a pop-up first, show it and try again.
@@ -1301,6 +1375,15 @@ function Board() {
         if (!m.ok) toast(m.error.message, 'err');
         else setPicked({ name: c.name, day, role, week: R.current.sel, rev: R.current.data && R.current.data.rev, at: Date.now() });
       });
+  }
+  // ... one of the active drivers not on this week (card #3573): on the week first, then the same call
+  // (the engine asks for any day-off / overtime / 6-in-7 pop-up: runAsking)
+  async function finderPickExtra(c, hasOpen) {
+    const { day, role } = finder;
+    if (!(await addToWeek(c))) return;
+    const m = await runAsking(hasOpen ? 'apply' : 'apply_add', hasOpen ? { day, role, to_name: c.name }
+      : { name: c.name, day, role, ...(role === 'road' ? { extra_route: true, keep_counts: true } : {}) }, { name: c.name, day, role });
+    if (m.ok) setPicked({ name: c.name, day, role, week: R.current.sel, rev: R.current.data && R.current.data.rev, at: Date.now() });
   }
   // the Undo under "Who can work extra?": only while this pick is still the last change on the board
   // (same week, same saved version — anyone else's change in between hides it)
@@ -1577,6 +1660,8 @@ function Board() {
         </div>
         <div class="row">
           ${canUndo ? html`<button class="small" disabled=${busy} onClick=${async () => { const m = await run('undo', {}); if (!m.ok) toast(m.error.message, 'err'); }}>Undo my last change</button>` : ''}
+          <button class="small" disabled=${busy} data-spark="add-driver-week" data-spark-label="Add a driver to this week"
+            onClick=${() => setExtraPick(true)}>+ Add a driver to this week</button>
           <button class="small lv-deskonly" disabled=${!ready} onClick=${downloadXlsx}>${Icon('download', 15)} Workbook</button>
           <button class="small lv-deskonly" onClick=${() => download(new TextEncoder().encode(driverCsv(view, data.meta.label)).buffer,
             `Week-${data.meta.num}-Driver-Notices.csv`, 'text/csv')}>${Icon('download', 15)} Driver notices</button>
@@ -1739,7 +1824,7 @@ function Board() {
     </div>
 
     <${Finder} view=${view} finder=${finder} setFinder=${setFinder} ready=${ready} rev=${data.rev} busy=${busy} gone=${goneDay}
-      onPick=${finderPick} picked=${pickLive} onUndoPick=${undoPick} onPickGone=${() => setPicked(null)} />
+      onPick=${finderPick} picked=${pickLive} extra=${notOnWeek(active, view.drivers, sel, excl)} onPickExtra=${finderPickExtra} onUndoPick=${undoPick} onPickGone=${() => setPicked(null)} />
 
     <div class="card">
       <div class="row" style="justify-content:space-between">
@@ -1799,7 +1884,10 @@ function Board() {
       onClose=${() => setWaver(null)} onApplied=${() => setWaver(null)} />` : ''}
     ${adder && byName[adder.name] ? html`<${WeekShifts} d=${byName[adder.name]} view=${view} busy=${busy}
       opts=${opts && (opts.error || (opts.data && opts.data.name === adder.name)) ? opts : null}
-      onClose=${() => setAdder(null)} onPick=${(day, w, road) => addWave(adder.name, day, w, road)} />` : ''}
+      onClose=${() => setAdder(null)} onPick=${(day, w, road) => addWave(adder.name, day, w, road, adder.byHand)}
+      onBackup=${adder.byHand ? (day, bk) => addBackup(adder.name, day, bk) : undefined} />` : ''}
+    ${extraPick ? html`<${AddToWeek} list=${notOnWeek(active, view.drivers, sel, excl)} busy=${busy} ready=${ready} loaded=${!!active}
+      onClose=${() => setExtraPick(false)} onPick=${pickToWeek} />` : ''}
     ${confirm ? html`<${ConfirmOverride} req=${confirm} onCancel=${() => setConfirm(null)}
       onConfirm=${() => { const q = confirm; setConfirm(null); q.run(); }} />` : ''}
     ${limit ? html`<${LimitConfirm} req=${limit} onCancel=${() => setLimit(null)}

@@ -96,6 +96,39 @@ u = J(runner.undo_last)
 ok(u.get('ok') is not False and row(u, NEW) is None, 'undo takes the added row off again')
 ok(len(u['drivers']) == len(names), 'back to the built week')
 
+# ---- live: an excluded driver added to one week by hand (card #3573) ----
+EX = (cfg.get('exclude') or [None])[0]
+ok(EX is not None and EX not in names, 'the fixture build leaves the excluded driver out')
+runner.use_slot('live_ex')
+r = J(runner.load_state, {'state': st, 'out': os.path.join(tmp, 'live_ex.xlsx')})
+ok(r.get('ok'), 'load_state ok (by-hand week)')
+ex = J(runner.add_driver, {'name': EX})
+ok(ex.get('ok') is False and 'on purpose' in ex['message'], 'without by_hand: excluded still refused')
+ex = J(runner.add_driver, {'name': EX, 'tid': 'AEXTEST', 'by_hand': True})
+ok(ex.get('ok') is not False and row(ex, EX) is not None, 'with by_hand: the excluded driver is a row of the week')
+ok(any(e == f'{EX} added to this week by hand (on the exclude list - stays excluded from future builds)'
+       for e in ex['edits']), 'change-log line says by hand + stays excluded')
+D1, D2 = runner._STATE['res'].DAYS[1], runner._STATE['res'].DAYS[-1]
+wave = sorted(runner._STATE['res'].waves.get(D1) or {})[0]
+F = {'force_policy': True, 'force_unav': True, 'force_limits': True}
+a = J(runner.apply_add, {'name': EX, 'day': D1, 'role': 'road', 'wave': wave, **F})
+ok(a.get('ok') is not False and wave in str(row(a, EX)['cells'].get(D1)),
+   f"road in a chosen wave on {D1} ({row(a, EX)['cells'].get(D1) if a.get('ok') is not False else a.get('message')})")
+b = J(runner.apply_add, {'name': EX, 'day': D2, 'role': 'backup', **F})
+ok(b.get('ok') is not False and 'backup' in str(row(b, EX)['cells'].get(D2)).lower(),
+   f"backup on {D2} ({row(b, EX)['cells'].get(D2) if b.get('ok') is not False else b.get('message')})")
+ok(row(b, EX)['hours'] > 0, 'the by-hand shifts count as hours')
+ok(EX in runner._STATE['cfg'].get('exclude', []), 'cfg exclude still lists the driver')
+st3 = J(runner.export_state)['state']
+runner.use_slot('live_ex2')
+r3 = J(runner.load_state, {'state': st3, 'out': os.path.join(tmp, 'live_ex2.xlsx')})
+ok(r3.get('ok') and row(r3, EX) is not None and row(r3, EX)['cells'].get(D1) and row(r3, EX)['cells'].get(D2),
+   'saved week keeps the by-hand driver and both shifts')
+ok(EX in runner._STATE['cfg'].get('exclude', []), 'after export_state / load_state the exclude list still has them')
+runner.use_slot('build_ex')
+b3 = json.loads(runner.run(cpath))
+ok(b3.get('ok') and EX not in [x['name'] for x in b3['drivers']], 'a fresh build with the same exclude still leaves them out')
+
 # ---- build: extra_drivers ----
 first = names[0]
 fl = first.split()[0] + ' ' + first.split()[-1]

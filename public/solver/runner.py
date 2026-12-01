@@ -3123,7 +3123,9 @@ def add_driver(payload_json):
     the active drivers automatically") joins the week as an empty row: no shifts, no submitted
     days off; days before their hire date are Unavailable ("Not hired yet"). Shifts are added as
     for anyone else (and Route Tracker's sync fills the days they already worked). Someone the
-    build left out on purpose (the config's exclude list: dispatch / management) is refused."""
+    build left out on purpose (the config's exclude list: dispatch / management) is refused -
+    unless by_hand: true (the Live board's "Add a driver to this week", 2026-11-30): then they
+    join this one week only; the exclude list stays as it is, so future builds still leave them out."""
     try:
         p = json.loads(payload_json)
         res, cfg = _STATE.get("res"), _STATE.get("cfg")
@@ -3135,7 +3137,9 @@ def add_driver(payload_json):
         if on_roster(name, res.roster):
             return json.dumps(dict(ok=False, kind="edit",
                                    message=f"{name} is already on this week's schedule."))
-        if on_roster(name, [dict(name=x) for x in (cfg or {}).get("exclude") or []]):
+        excluded = on_roster(name, [dict(name=x) for x in (cfg or {}).get("exclude") or []])
+        by_hand = p.get("by_hand") is True
+        if excluded and not by_hand:
             return json.dumps(dict(ok=False, kind="edit",
                 message=f"{name} is left out of this week on purpose (dispatch / management)."))
         _STATE["undo"].append(_snapshot(res))
@@ -3148,6 +3152,9 @@ def add_driver(payload_json):
         res.roster.append(dr)
         res.idx = {norm(x["name"]): i for i, x in enumerate(res.roster)}
         desc = f"{name} added to the week (on the active roster, not in this week's availability file)"
+        if by_hand:   # the Live board's "Add a driver to this week" (card #3573): cfg exclude untouched
+            desc = f"{name} added to this week by hand" + (
+                " (on the exclude list - stays excluded from future builds)" if excluded else "")
         if late:
             desc += f" - not hired yet on {', '.join(late)}"
         _STATE["edits"].append(desc)
