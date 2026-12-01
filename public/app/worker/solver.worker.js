@@ -143,7 +143,9 @@ async function build(files) {
 // build, so answer instantly instead of cold-loading Pyodide just to say no.
 async function edit(msg) {
   const fail = (error) => self.postMessage({ type: 'edit-result', id: msg.id, ok: false, error });
-  const slot = ['live', 'hist'].includes(msg.slot) ? msg.slot : 'build';
+  // 'live_compass' (2026-11-30): a Compass Live-change Apply works on its own copy of the week, so the
+  // week open on the Live board ('live') is never swapped under it
+  const slot = ['live', 'hist', 'live_compass'].includes(msg.slot) ? msg.slot : 'build';
   // Opening a saved week is the one edit call that may need the engine loaded.
   if (!ready && msg.op === 'load_state') {
     await warmup();

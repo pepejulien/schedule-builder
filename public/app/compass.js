@@ -7,11 +7,139 @@
 //                and presses Publish themselves. Compass never publishes.
 //   day-off    — saves one day off exactly like Driver preferences' "Add day off" (api.js saveTimeoff), only for a
 //                week that isn't published, under the person's own sign-in.
+//   live-change — (2026-11-30, card #3587) a change to a PUBLISHED week Compass proposed (payload.proposal = the Hub's
+//                schedule_live_proposals id): drawn from the proposal doc; Apply re-checks it on the current board and
+//                makes it with the Live board's own edit + save (the proposal turns applied in that same save). Compass
+//                never changes the Live board itself.
 // Firebase only (window.JAJB with agentCall). Shown to the owner, or logins with the Schedule Builder + apps.compass.
 import { getState, setState, toast } from './store.js';
-import { canDrafts, saveTimeoff, liveWeeks } from './api.js';
+import { canDrafts, saveTimeoff, liveWeeks, canLive, liveWeek } from './api.js';
 import { openHubDraft } from './hub-draft-ui.js';
 import { agentTab } from './agent-tab.js';
+import { editRequest } from './solver-client.js';
+import { loadEngine, saveWeek, logLines } from './live/live-model.js';
+import { propSentence, propSides, propPlan, propRules } from './live/proposal-model.js';
+
+// ---- live-change cards ----
+// The engine slot an Apply works in: its own, so the week open on the Live board is never swapped under it.
+const SLOT = 'live_compass';
+const LOG_KIND = { apply: 'edit', set_role: 'edit', apply_add: 'extra' };   // as the Live board logs them
+const STALE = 'The board changed since this was proposed. Ask Compass again.';
+const PROPS = new Map();      // proposal id -> {doc: undefined (loading) | null (gone) | {…}, un}
+const applying = new Set();   // ids whose Apply is running
+const propId = (c) => String((c.payload || {}).proposal || '');
+const canProps = () => !!(window.JAJB && typeof window.JAJB.watchScheduleProposal === 'function');
+
+// the proposal doc, watched once per id; a change redraws that card's box (and its buttons)
+function propOf(c) {
+  const id = propId(c);
+  if (!id || !canProps()) return null;
+  let e = PROPS.get(id);
+  if (!e) {
+    e = { doc: undefined, un: null };
+    PROPS.set(id, e);
+    e.un = window.JAJB.watchScheduleProposal(id, (d) => { e.doc = d; redrawProp(id); });
+  }
+  return e.doc;
+}
+function setProp(p) { const e = PROPS.get(p.id); if (e) { e.doc = p; redrawProp(p.id); } }
+
+// why the card can't be applied (shown instead of the buttons), or ''
+function propNote(c) {
+  if (!canLive() || !canProps()) return canLive() ? 'This page is older than that card — reload it.'
+    : 'Only people who can edit the Live board can apply this.';
+  const p = propOf(c);
+  return p === null ? 'That proposed change is gone. Ask Compass again.' : decided(p);
+}
+// a decided proposal in words ('' while pending / loading)
+function decided(p) {
+  if (!p || p.status === 'pending') return '';
+  if (p.status === 'applied') return `Applied${p.appliedBy ? ' by ' + p.appliedBy : ''}`;
+  if (p.status === 'declined') return `Declined${p.declinedBy ? ' by ' + p.declinedBy : ''}`;
+  return p.staleWhy || STALE;
+}
+
+function propBody(p) {
+  if (p === undefined) return '<div class="wr-card-why">Loading the change…</div>';
+  if (!p) return '<div class="wr-card-why">This proposed change can\'t be read.</div>';
+  const s = propSides(p), warns = (p.warnings || []).filter(Boolean);
+  const box = (h, t) => `<div style="min-width:0;overflow-wrap:anywhere;border:1px solid rgba(127,127,127,.35);border-radius:8px;padding:6px 8px">
+    <div style="font-size:11px;letter-spacing:.04em;text-transform:uppercase;opacity:.7">${h}</div><b>${esc(t)}</b></div>`;
+  return `<div class="wr-card-why">${esc(propSentence(p))}</div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;margin:6px 0">${box('Old', s.old)}${box('New', s.new)}</div>
+    ${warns.length ? `<div style="color:#d92d20;font-size:13px">${warns.map((w) => `⚠ ${esc(w)}`).join('<br>')}</div>`
+      : '<div class="wr-muted">No rule problems</div>'}`;
+}
+
+function redrawProp(id) {
+  const p = (PROPS.get(id) || {}).doc;
+  for (const el of document.querySelectorAll('[data-prop]')) {
+    if (el.getAttribute('data-prop') !== id) continue;
+    el.innerHTML = propBody(p);
+    // a proposal decided somewhere else: its buttons give way to the note at once (the chat redraws it the same way)
+    const btns = el.closest('.wr-card') && el.closest('.wr-card').querySelector('.wr-card-b');
+    const note = btns ? propNote({ payload: { proposal: id } }) : '';
+    if (btns && note) btns.outerHTML = `<div class="wr-muted">${esc(note)}</div>`;
+  }
+}
+
+// Apply: the proposal as it stands, on the week as it stands — same rules and the same edit + save as the Live board.
+async function applyLive(c, done) {
+  const J = window.JAJB, id = propId(c);
+  if (!canLive()) { toast('Only people who can edit the Live board can apply this.', 'err'); return; }
+  if (!canProps() || !id) { toast('This page is older than that card — reload it.', 'err'); return; }
+  if (applying.has(id)) return;
+  applying.add(id);
+  try {
+    const p = await J.scheduleProposal(id);
+    if (!p) { toast('That proposed change is gone. Ask Compass again.', 'err'); return; }
+    setProp(p);
+    if (p.status !== 'pending') { toast(propNote(c) || 'That change was already decided.', 'warn'); return; }
+    toast('Checking the change on the current board…');
+    const d = await liveWeek(p.week);
+    if (!d) { toast('That week is no longer on the Live board.', 'err'); return; }
+    let summary = null;
+    try { summary = JSON.parse(d.summary); } catch { /* the engine reads the week itself */ }
+    const rep0 = await loadEngine(p.week, d.engine, SLOT, summary ? { summary } : {});
+    const plan = propPlan(p, rep0);
+    if (plan.stale) {
+      try { await J.decideScheduleProposal(id, 'stale', plan.stale); } catch { /* the toast still says it */ }
+      toast(plan.stale, 'warn');
+      return;
+    }
+    // the rules for whoever takes the shift, on this board (Route Tracker's hours included, as the Live board checks)
+    let flags = {}, warnings = [];
+    if (plan.check) {
+      const o = await editRequest('add_options', { name: plan.check.name }, SLOT);
+      if (!o.ok) throw new Error(o.error.message);
+      const r = propRules(o.data, p.day, plan.check.role);
+      if (r.blocked) {
+        toast(`Can't apply — ${r.blocked.join('; ')}. That's a compliance rule; it can't be overridden.`, 'err');
+        return;
+      }
+      if (r.breaks.length && !window.confirm(`This breaks: ${r.breaks.join('; ')}\n\nApply anyway?`)) return;
+      flags = r.flags || {};
+      warnings = r.breaks;
+    }
+    const m = await editRequest(plan.op, { ...plan.payload, ...flags }, SLOT);
+    if (!m.ok) { toast(m.error.message, 'err'); return; }
+    const log = logLines(rep0.edits, m.report.edits, LOG_KIND[plan.op] || 'edit');
+    try {
+      await saveWeek({ slot: SLOT, weekISO: p.week, meta: d.meta, report: m.report, expectRev: d.meta.rev, log,
+        proposal: { id, warnings } });
+    } catch (e) {
+      toast(e.code === 'conflict' ? 'Someone changed the week at the same moment — nothing was applied. Tap Apply again.'
+        : `Not applied — ${e.message || e}`, e.code === 'conflict' || e.code === 'proposal' ? 'warn' : 'err');
+      J.scheduleProposal(id).then((x) => x && setProp(x), () => {});
+      return;
+    }
+    try { const x = await J.scheduleProposal(id); if (x) setProp(x); } catch { /* the watch brings it */ }
+    toast('Applied — ' + log[log.length - 1].text);
+    await done();
+  } finally {
+    applying.delete(id);
+  }
+}
 
 const fmtDay = (iso) => {
   try { return new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' }); }
@@ -63,11 +191,27 @@ export function mountCompass() {
       const p = c.payload || {};
       if (c.action === 'open-draft') return `<div class="wr-card-why">Week of ${fmtDay(p.week || '')} — review it on the Build page, then press Publish there.</div>`;
       if (c.action === 'day-off') return `<div class="wr-card-why"><b>${esc(p.driver)}</b> · ${fmtDay(p.date || '')}${p.note ? ` · ${esc(p.note)}` : ''}</div>`;
+      if (c.action === 'live-change') return `<div data-prop="${esc(propId(c))}">${propBody(canProps() ? propOf(c) : null)}</div>`;
       return '';
     },
-    cardButton: (c) => (c.action === 'open-draft' ? 'Open on the Build page' : c.action === 'day-off' ? 'Add the day off' : ''),
+    cardButton: (c) => (c.action === 'open-draft' ? 'Open on the Build page' : c.action === 'day-off' ? 'Add the day off'
+      : c.action === 'live-change' ? 'Apply' : ''),
+    dismissButton: (c) => (c.action === 'live-change' ? 'Decline' : ''),
+    // Decline: the proposal turns declined (nothing on the board changes); one already decided just closes
+    onDismiss: async (c) => {
+      if (c.action !== 'live-change' || !canLive() || !canProps() || !propId(c)) return true;
+      await J.decideScheduleProposal(propId(c), 'declined');
+      return true;
+    },
+    cardReadOnly: (c) => (c.action === 'live-change' ? propNote(c) : ''),
+    doneLabel: (c) => {
+      if (c.action !== 'live-change') return '';
+      const p = canProps() ? propOf(c) : null;
+      return decided(p) ? (p.status === 'applied' ? '✓ ' : '') + decided(p) : c.status === 'dismissed' ? 'Declined' : '';
+    },
     openCard: async (c, done, panel) => {
       const p = c.payload || {};
+      if (c.action === 'live-change') { await applyLive(c, done); return true; }
       if (c.action === 'open-draft') {
         if (!canDrafts()) { toast('This page is older than that card — reload it.', 'err'); return true; }
         panel.close();

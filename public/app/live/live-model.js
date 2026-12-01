@@ -197,7 +197,9 @@ export function logLines(before, after, kind) {
 // Save the slot's current schedule as `weekISO`. expectRev = the version this
 // page last loaded (0 for a week that must not exist yet); a mismatch throws
 // err.code === 'conflict'. Resolves {rev, engine} (the saved engine state).
-export async function saveWeek({ slot = 'live', weekISO, meta, report, expectRev, log, publish = false }) {
+// proposal = {id, warnings} (2026-11-30): this save is the Apply of a Compass Live-change card — jajb.js marks it
+// applied in the same transaction (a proposal no longer pending throws err.code 'proposal', nothing saved)
+export async function saveWeek({ slot = 'live', weekISO, meta, report, expectRev, log, publish = false, proposal = null }) {
   const ex = await editRequest('export_state', {}, slot);
   if (!ex.ok) throw new Error(ex.error.message);
   const m = { week: weekISO, label: meta.label || '', num: parseInt(meta.num, 10) || 0 };
@@ -207,6 +209,7 @@ export async function saveWeek({ slot = 'live', weekISO, meta, report, expectRev
     summary: JSON.stringify(summaryFromReport(report, m)),
     engine: ex.data.state,
     log,
+    ...(proposal ? { proposal } : {}),
   });
   return { rev, engine: ex.data.state };
 }
