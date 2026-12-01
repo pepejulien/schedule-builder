@@ -501,7 +501,7 @@ export function WeekGrid({ r, cov, busy, moving, cands, onCell, onName, onTake, 
         <th class="lv-stat" title="Days worked this week">Days</th>
         <th class="lv-stat" title="Hours this week: route 10h, backup 2h">Hours</th>
         <th class="lv-stat" title=${`Longest run of days in a row, last week included (usual max ${lim.max_consecutive || 5})`}>In a row</th>
-        <th class="lv-stat" title=${`Most hours on the clock in any 7 days, last week included (max ${lim.max_7day_hours || 60}h)`}>Max 7d</th>
+        <th class="lv-stat" title=${`Most hours on the clock in any 7 days, last week included (max ${lim.max_7day_hours || 60}h)`}>Hours<br/>in 7 days</th>
       </tr></thead>
       <tbody>${!rows.length ? html`<tr><td colspan=${nCols} class="muted" style="text-align:left">No driver matches.</td></tr>` : ''}
         ${groups.map((g) => html`

@@ -106,7 +106,7 @@ function last7(dayHours, endISO) {
   for (let k = 0; k < 7; k++) t += Number((dayHours || {})[toISODate(addDays(pd(endISO), -k))] || 0);
   return Math.round(t * 100) / 100;
 }
-// "If sent out" (Jose 2026-10-07): Max 7d counts a backup day as 2h, so it can't say what
+// "If sent out" (Jose 2026-10-07): Hours in 7 days (was "Max 7d") counts a backup day as 2h, so it can't say what
 // happens if a backup gets a route. This is the same number with every backup day still ahead
 // (not worked yet) counted as a full route. null = no such backup days.
 function max7IfSent(d, days, today, lim) {
@@ -1502,7 +1502,7 @@ function Board() {
   // Jose 2026-11-27: a 6th day in 7 alone no longer shakes. It shakes only when that driver's
   // POTENTIAL hours go over the 7-day max: the real hours of days already worked (backup days that
   // stayed backups, call-outs = 0) plus every backup day still ahead counted as a full route - the
-  // same "if sent out" number the Max 7d column shows.
+  // same "if sent out" number the Hours in 7 days column shows.
   // Jose 2026-11-28: the line is 56h (a warning margin under the 60h hard limit)
   const shakeH7 = lim.shake_7day_hours || 56;
   const potential7 = (x) => { const ifs = max7IfSent(x, view.days, today, lim); return ifs != null ? ifs : Number(x.max7 ?? 0); };
@@ -1653,7 +1653,7 @@ function Board() {
               : html`<div class="lv-fill">closed</div>`}
             ${canOffers() ? html`<${OfferDayLine} date=${x.date} onPick=${x.open ? () => setDayF([x.day]) : null} />` : ''}</th>`)}
           <th class="lv-stat" title="On the clock this week (scheduled)">Week</th>
-          <th class="lv-stat" title=${`Most hours on the clock in any 7 days in a row, last week included (max ${max7Lim}h). A backup counts 2h; "if sent out" counts each backup day still ahead as a full route.`}>Max 7d</th>
+          <th class="lv-stat" title=${`Most hours on the clock in any 7 days in a row, last week included (max ${max7Lim}h). A backup counts 2h; "if sent out" counts each backup day still ahead as a full route.`}>Hours<br/>in 7 days</th>
           <th class="lv-stat" title=${`Days worked this week. Usual max ${maxD7} in any 7 days in a row — last week counts ("in 7d" shows it when last week adds to it); a 6th needs the pop-up.`}>Days</th>
           <th class="lv-stat" title=${`Longest run of days in a row, last week included (max ${lim.max_consecutive || 5})`}>In a row</th>
         </tr></thead>
