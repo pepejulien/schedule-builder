@@ -3,9 +3,7 @@ import { useState, useEffect } from 'preact/hooks';
 import { useStore, setWizard, toast } from '../store.js';
 import { StepNav } from '../app.js';
 import { Banner, Spinner, TierBadge } from '../ui.js';
-import {
-  fetchBoardDb, getStoredBoardPw, setStoredBoardPw, canFetchFromDashboard, fetchBoardFromDashboard,
-} from '../lib/board-fetch.js';
+import { canFetchFromDashboard, fetchBoardFromDashboard } from '../lib/board-fetch.js';
 import { computeTiers, validateDb, sanityWarnings, TIER_ORDER } from '../lib/board-metrics.js';
 import { matchName } from '../lib/names.js';
 import { deriveGroup, groupToValue, hasTierOverlap, GROUP_OPTIONS } from '../lib/config-assemble.js';
@@ -17,15 +15,12 @@ export function Step3Tiers() {
   const tierByDriver = useStore((s) => s.wizard.tierByDriver);
   const tierMeta = useStore((s) => s.wizard.tierMeta);
 
-  const [pw, setPw] = useState(getStoredBoardPw());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [aliases, setAliases] = useState({});
   const [unmatched, setUnmatched] = useState([]); // board names with no confident roster match
-  // JAJB site: tiers come from the Driver Dashboard (no password); the old
-  // Sheet feed + password stays as the fallback.
+  // tiers come from the Driver Dashboard (no password); the old Sheet feed is gone (2026-12-01)
   const dash = canFetchFromDashboard();
-  const [useSheet, setUseSheet] = useState(!dash);
 
   const roster = avail?.rosterNames || [];
 
@@ -42,20 +37,17 @@ export function Step3Tiers() {
     return rows;
   }
 
-  async function doFetch(fromDash) {
+  async function doFetch() {
     setBusy(true); setErr('');
     try {
-      const db = fromDash ? await fetchBoardFromDashboard() : await fetchBoardDb(pw);
+      const db = await fetchBoardFromDashboard();
       // tiers → day targets: shared with the cloud builder (lib/week-inputs.js tierRows)
-      const t = tierRows(db, roster, aliases, seedRows(), fromDash ? 'dashboard' : 'sheet');
-      if (!fromDash) setStoredBoardPw(pw);
-      const tiers = { length: t.count };
+      const t = tierRows(db, roster, aliases, seedRows(), 'dashboard');
       setUnmatched(t.unmatched);
       setWizard({ tierByDriver: t.rows, tierMeta: t.meta });
-      toast(`${fromDash ? 'Driver Dashboard' : 'Board'} loaded — ${tiers.length} drivers (as of ${db.asof})`);
+      toast(`Driver Dashboard loaded — ${t.count} drivers (as of ${db.asof})`);
     } catch (e) {
-      if (e.code === 'password') setStoredBoardPw('');
-      setErr(e.message || 'Could not load the board.');
+      setErr(e.message || 'Could not load the Driver Dashboard.');
     } finally {
       setBusy(false);
     }
@@ -103,31 +95,17 @@ export function Step3Tiers() {
   return html`
     <div class="card">
       <h2>Driver tiers & day targets</h2>
-      <p class="hint">${!useSheet
-        ? 'Pull each driver\'s tier, 30-day routes and rate straight from the Driver Dashboard — the same numbers it shows.'
-        : 'Pull each driver\'s tier, 30-day routes and rate from the driver board feed. The board password stays on this device and is never sent anywhere.'}</p>
-      ${onFirebase() && !dash ? html`<${Banner} kind="info">Your login doesn't include the Driver Dashboard, so this uses
-        the old board feed and its password. Ask Jose to add the Driver Dashboard to skip the password.<//>` : ''}
+      <p class="hint">Pull each driver's tier, 30-day routes and rate straight from the Driver Dashboard — the same numbers it shows.</p>
+      ${onFirebase() && !dash ? html`<${Banner} kind="info">Your login doesn't include the Driver Dashboard, so tiers
+        can't be fetched. Ask Jose to add the Driver Dashboard, or enter the tiers by hand.<//>` : ''}
 
-      ${!tierMeta.fetched ? (!useSheet ? html`
+      ${!tierMeta.fetched ? html`
         <div class="row">
-          <button class="primary" disabled=${busy} onClick=${() => doFetch(true)}>
+          <button class="primary" disabled=${busy || !dash} onClick=${() => doFetch()}>
             ${busy ? html`<${Spinner}/> Loading the Driver Dashboard…` : 'Fetch tiers from the Driver Dashboard'}</button>
           <button class="ghost" onClick=${useManual}>Enter tiers manually instead</button>
         </div>
-        <p class="muted" style="margin-top:8px"><button class="link" onClick=${() => setUseSheet(true)}>
-          Use the old board feed (password) instead</button></p>
       ` : html`
-        <div class="row">
-          <input type="password" placeholder="Board password" value=${pw}
-            onInput=${(e) => setPw(e.target.value)} style="min-width:240px" />
-          <button class="primary" disabled=${busy || !pw} onClick=${() => doFetch(false)}>
-            ${busy ? html`<${Spinner}/> Loading board…` : 'Fetch tiers from board'}</button>
-          <button class="ghost" onClick=${useManual}>Enter tiers manually instead</button>
-        </div>
-        ${dash ? html`<p class="muted" style="margin-top:8px"><button class="link" onClick=${() => setUseSheet(false)}>
-          ← Back to the Driver Dashboard</button></p>` : ''}
-      `) : html`
         <div class="row">
           <button class="small" onClick=${() => { setWizard({ tierMeta: { ...tierMeta, fetched: false } }); }}>Re-fetch tiers</button>
           ${tierMeta.asof ? html`<span class="muted">${tierMeta.source === 'dashboard' ? 'Driver Dashboard' : 'Board'} as of ${tierMeta.asof}</span>` : ''}

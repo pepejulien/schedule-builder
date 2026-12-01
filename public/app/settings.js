@@ -3,12 +3,10 @@ import { useState, useEffect } from 'preact/hooks';
 import { toast } from './store.js';
 import { Banner, download } from './ui.js';
 import { storeGet, storeText, exportSettings, importSettings, onFirebase } from './api.js';
-import { getStoredBoardPw, setStoredBoardPw } from './lib/board-fetch.js';
 import { xlsxFirstSheetToCsv } from './lib/xlsx-to-csv.js';
 
 export function Settings() {
   const [hasPrefs, setHasPrefs] = useState(false);
-  const [pwSet, setPwSet] = useState(!!getStoredBoardPw());
   const [prefsErr, setPrefsErr] = useState('');
   const [moveMsg, setMoveMsg] = useState(null);     // {kind, text}
 
@@ -85,12 +83,6 @@ export function Settings() {
       ${prefsErr ? html`<${Banner} kind="err">${prefsErr}<//>` : ''}
       <label class="fld"><span>Upload / replace preferences (.csv or .xlsx)</span>
         <input type="file" accept=".csv,.xlsx" onChange=${onPrefs} /></label>
-
-      <h3>Driver board password</h3>
-      <p class="hint">Stored only on this device. Clear it to be prompted again next time.</p>
-      ${pwSet
-        ? html`<button onClick=${() => { setStoredBoardPw(''); setPwSet(false); toast('Board password cleared'); }}>Clear saved board password</button>`
-        : html`<${Banner} kind="info">No board password saved on this device.<//>`}
 
       <h3>First-run checklist</h3>
       <ul class="hint">

@@ -158,7 +158,7 @@ Functions.
 |---|---|
 | **Static front-end** (`public/`) | A 9-step wizard (Preact + htm, no build step). |
 | **Pyodide worker** (`public/app/worker/solver.worker.js`) | Loads the canonical solver + `openpyxl` in the browser and runs the build. Warms up in the background the moment you upload availability. |
-| **Board fetch** (`public/app/lib/board-fetch.js` + `board-metrics.js`) | Pulls driver tiers straight from the JAJB driver board's own encrypted data feed and re-derives the tiers with the board's own scoring code — no scraping, no browser automation. The board password stays on the device. |
+| **Board fetch** (`public/app/lib/board-fetch.js` + `board-metrics.js`) | Pulls driver tiers straight from the Driver Dashboard's standings (Firestore `boards/drivers`) and re-derives the tiers with the board's own scoring code. (The old encrypted Google Sheet feed and its password were removed 2026-12-01.) |
 | **Netlify Functions** (`netlify/functions/`) | `auth` (shared-password login), `store` (Netlify Blobs — app settings only), `parse-screenshot` (optional AI reading of a portal screenshot via the Anthropic API). |
 | **Persistence** | **The built schedules stay in your own files — the app keeps no hidden copies.** Netlify Blobs stores only app *settings* (standing config, name aliases, the optional preferences CSV). The in-progress build auto-saves to the browser (IndexedDB) so you can close the tab and resume. |
 
@@ -206,8 +206,7 @@ function uses it automatically.
 
 1. Open the site, sign in with `APP_PASSWORD`.
 2. (Optional) Go to **Settings** and upload your `Driver-Preferences.csv`.
-3. In **Step 3 (Tiers)** enter the driver-board password once (stored on the
-   device only).
+3. In **Step 3 (Tiers)** fetch the tiers from the Driver Dashboard.
 4. In **Step 4 (Prior week)** upload last week's built schedule from your files.
 
 ---

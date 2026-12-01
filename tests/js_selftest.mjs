@@ -10,7 +10,6 @@ import { weekLabel, isSunday } from '../public/app/lib/weeks.js';
 import { candGroup, groupClass, isOff } from '../public/app/lib/cand-groups.js';
 import { driverCsv } from '../public/app/lib/driver-csv.js';
 import { readiness } from '../public/app/readiness.js';
-import { joinChunks } from '../public/app/lib/board-fetch.js';
 import { runRisk, riskCardHtml, actualList, routeDays, backupDays, rtMismatches, missingDays, mergeActual, withConfirmed,
   overRisk, addUnscheduled, withOpenDays, openTodayRisk, roomOn, clockOutBy, doneDates, rtBackupShown } from '../public/app/live/limits.js';
 import { actualSig, withRouteTracker, rtOnlyWeek, sharedTodayLines, actualLoadFailed } from '../public/app/live/live-model.js';
@@ -190,15 +189,6 @@ eq('readiness drivers done', rd.steps[1].status, 'done');
 ok('readiness numbers.drivers', rd.numbers.drivers === 5, JSON.stringify(rd.numbers));
 ok('readiness firstTodoIdx is a number', typeof rd.firstTodoIdx === 'number');
 
-// board-fetch: the board splits its payload across column A, one cell per line.
-eq('joinChunks single cell', joinChunks('"enc1:AAAA"'), { payload: 'enc1:AAAA', count: 1 });
-eq('joinChunks stitches chunks', joinChunks('"enc1:AAAA"\n"BBBB"\n"CC=="'),
-  { payload: 'enc1:AAAABBBBCC==', count: 3 });
-eq('joinChunks skips blank rows', joinChunks('"enc1:AA"\n""\n\n"BB"'),
-  { payload: 'enc1:AABB', count: 2 });
-eq('joinChunks CRLF', joinChunks('"enc1:AA"\r\n"BB"'), { payload: 'enc1:AABB', count: 2 });
-eq('joinChunks unescapes doubled quotes', joinChunks('"a""b"'), { payload: 'a"b', count: 1 });
-eq('joinChunks unquoted cell', joinChunks('enc1:AAAA'), { payload: 'enc1:AAAA', count: 1 });
 
 // limits.js runRisk (2026-10-08): the 'cap' fix's clock-out times cover backup days too
 // ("if sent out"); a backup day never gets the "make it a backup" fix; route-only weeks unchanged.
