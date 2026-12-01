@@ -131,6 +131,18 @@ eq('rotation order', trainerRotation(['Daniel Lynch', 'Aaron Bell', 'Joshua Work
   ['Joshua Workman', 'Aaron Bell', 'Daniel Lynch']);
 eq('rotation ignores current week', trainerRotation(['Casey Church', 'Aaron Bell'], hist, '2026-08-02').map((x) => x.name),
   ['Casey Church', 'Aaron Bell']);
+// #3668: a longer stored name is the listed trainer's; a later week doesn't count; two people never merge
+const hist2 = { '2026-11-15': [['Barry Len Hughes', 'X', 'Wed']], '2026-11-08': [['Barry Len Hughes', 'Y', 'Tue']],
+  '2026-11-22': [['Aaron Bell', 'Z', 'Mon']], '2026-12-06': [['Taylor Nicole Miller', 'W', 'Tue']],
+  '2026-11-01': [['Taylor Nicole Miller', 'V', 'Sun']] };
+eq('rotation counts a stored longer name', trainerRotation(['Aaron Bell', 'Barry Hughes', 'Joshua Workman'], hist2, '2026-11-29'),
+  [{ name: 'Joshua Workman', lastWeek: null, times: 0 }, { name: 'Barry Hughes', lastWeek: '2026-11-15', times: 2 },
+    { name: 'Aaron Bell', lastWeek: '2026-11-22', times: 1 }]);
+eq('rotation ignores later weeks', trainerRotation(['Taylor Nicole Miller', 'Aaron Bell'], hist2, '2026-11-29'),
+  [{ name: 'Taylor Nicole Miller', lastWeek: '2026-11-01', times: 1 }, { name: 'Aaron Bell', lastWeek: '2026-11-22', times: 1 }]);
+eq('rotation never merges two people', trainerRotation(['Barry Hughes', 'Barry Len Hughes', 'Sam Hughes'],
+  { '2026-11-15': [['Barry Len Hughes', 'X', 'Wed']], '2026-11-08': [['Hughes', 'Y', 'Tue']] }, '2026-11-29')
+  .map((x) => [x.name, x.times]), [['Barry Hughes', 0], ['Sam Hughes', 0], ['Barry Len Hughes', 1]]);
 // auto pairs -> auto_training with a rotation-ordered pool (no trainee, no benched)
 const autoState = { ...state, trainerHistory: hist,
   standing: { ...state.standing, bench: ['Karl Berkley'],

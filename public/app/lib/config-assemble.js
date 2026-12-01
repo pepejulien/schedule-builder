@@ -1,7 +1,7 @@
 // Assemble the solver config JSON from the wizard state, encoding the SKILL.md
 // tier-policy ladder. This is the correctness heart of the app.
 import { portalToSchedule } from './waves.js';
-import { preflightNames, resolveFuzzy, matchName } from './names.js';
+import { preflightNames, resolveFuzzy, matchName, norm } from './names.js';
 import { normPref, weekUnavailable, onWeekendDays } from './driver-prefs.js';
 import { locksForBuild, lockList } from './locks.js';
 import { driverIds, currentName, renamePrefs, oldNameRows, oldNameLine } from './driver-identity.js';
@@ -59,19 +59,38 @@ export const AUTO_TRAINER = '__auto__';
 // Rotation order for the marked trainers: never-used first, then whoever
 // trained longest ago, then fewest trainings, then the order they were marked.
 // history = { weekStartISO: [[trainer, trainee, day], ...] }; the current
-// week is ignored so rebuilding the same week doesn't reshuffle the line.
+// week and later weeks are ignored so rebuilding the same week doesn't
+// reshuffle the line and a pair saved ahead doesn't count as "last trained".
+// A stored name counts for a listed trainer when it's the same name, or (#3668)
+// the one fuzzy match ('Barry Hughes' listed, 'Barry Len Hughes' stored) —
+// never when it could be two people.
 export function trainerRotation(trainers, history, currentWeekISO) {
+  const list = trainers || [];
+  const rowsByWeek = Object.entries(history || {})
+    .filter(([wk, rows]) => (!currentWeekISO || wk < currentWeekISO) && Array.isArray(rows));
+  const stored = new Set();
+  for (const [, rows] of rowsByWeek) for (const row of rows) if (row && row[0]) stored.add(row[0]);
+  const owner = new Map(), fuzzyOf = {};
+  for (const h of stored) {
+    const ex = list.find((t) => norm(t) === norm(h));
+    if (ex) { owner.set(h, ex); continue; }
+    const fz = list.filter((t) => resolveFuzzy(t, [h]).length || resolveFuzzy(h, [t]).length);
+    if (fz.length !== 1) continue;
+    owner.set(h, fz[0]);
+    (fuzzyOf[fz[0]] = fuzzyOf[fz[0]] || []).push(h);
+  }
+  // two different stored names for one trainer: can't tell which is them, so count neither
+  for (const hs of Object.values(fuzzyOf)) if (hs.length > 1) hs.forEach((h) => owner.delete(h));
   const last = {}, count = {};
-  for (const [wk, rows] of Object.entries(history || {})) {
-    if (wk === currentWeekISO || !Array.isArray(rows)) continue;
+  for (const [wk, rows] of rowsByWeek) {
     for (const row of rows) {
-      const t = row && row[0];
+      const t = row && owner.get(row[0]);
       if (!t) continue;
       count[t] = (count[t] || 0) + 1;
       if (!last[t] || wk > last[t]) last[t] = wk;
     }
   }
-  return (trainers || []).map((t, i) => ({ t, i }))
+  return list.map((t, i) => ({ t, i }))
     .sort((a, b) => {
       const la = last[a.t] || '', lb = last[b.t] || '';
       if (la !== lb) return la < lb ? -1 : 1;
