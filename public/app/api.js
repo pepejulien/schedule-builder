@@ -6,6 +6,7 @@
 //   * the old Netlify site — shared password + Netlify Functions (/api/*).
 // Every caller uses the same functions below and never needs to know which.
 import { agentTab, agentRefusal } from './agent-tab.js';
+import { livePairs } from './lib/live-training.js';
 
 export const onFirebase = () => typeof window !== 'undefined' && !!window.JAJB;
 
@@ -201,10 +202,11 @@ export async function storeText(key, text) {
 // trainee, day, date, wave, picked: 'auto'|'chosen'}]}. A rebuild of the same
 // week replaces its record. The trainer rotation reads them back as
 // {weekISO: [[trainer, trainee, day], ...]}.
+// A published week counts its Live board's pairs instead (#3728): loadTrainingRecords.
 export async function loadTrainingHistory() {
   if (onFirebase()) {
     const out = {};
-    for (const r of await window.JAJB.scheduleTraining()) {
+    for (const r of await loadTrainingRecords()) {
       out[r.week] = (r.pairs || []).map((p) => [p.trainer, p.trainee, p.day]);
     }
     return out;
@@ -212,6 +214,35 @@ export async function loadTrainingHistory() {
   const res = await req('store?key=' + encodeURIComponent('standing/training-history.json'));
   if (!res.ok) return {};
   return res.json();
+}
+
+// The training records (Firebase) with each published week's pairs as its Live board has them now — pairs
+// changed, added or ended by hand after the build (#3728). The last LIVE_TRAINING_WEEKS published weeks; a week
+// whose Live summary can't be read keeps the pairs saved at build time. A Live pair keeps its build-time
+// `picked`; one added on the board is picked: 'live'. -> [{week, label, pairs, live?: true}]
+export const LIVE_TRAINING_WEEKS = 26;
+export async function loadTrainingRecords() {
+  const recs = await window.JAJB.scheduleTraining();
+  const byWeek = new Map((Array.isArray(recs) ? recs : []).filter((r) => r && r.week).map((r) => [r.week, r]));
+  let pub = [];
+  try { pub = canActual() ? await liveWeeks(LIVE_TRAINING_WEEKS) : []; } catch { pub = []; }
+  const lives = await Promise.all((Array.isArray(pub) ? pub : []).map(async (m) => {
+    const week = m && m.week;
+    if (!week) return null;
+    const doc = await liveSummaryOnce(week).catch(() => undefined);
+    let sm = null;
+    try { sm = doc && doc.json ? JSON.parse(doc.json) : null; } catch { sm = null; }
+    return sm ? { week, label: m.label || '', pairs: livePairs(sm, week) } : null;
+  }));
+  for (const l of lives) {
+    if (!l) continue;
+    const old = byWeek.get(l.week);
+    const picked = (p) => ((old && old.pairs) || []).find((o) => o.trainer === p.trainer && o.trainee === p.trainee
+      && o.day === p.day)?.picked || 'live';
+    byWeek.set(l.week, { ...(old || {}), week: l.week, label: (old && old.label) || l.label, live: true,
+      pairs: l.pairs.map((p) => ({ ...p, picked: picked(p) })) });
+  }
+  return [...byWeek.values()];
 }
 
 export async function saveTrainingWeek(weekISO, label, pairs) {
