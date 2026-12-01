@@ -428,7 +428,7 @@ export function riskCardHtml(d, risk, iso, foot = '✓ = already worked. Click a
     parts.push(`<div class="ov-card"><div class="ov-title">${esc(d.name)} goes over ${h.max}h in 7 days</div>`
       + h.over.slice(0, 3).map((w) => `<div class="ov-win">${mdy(w.start)} → ${mdy(w.end)}: <b>${w.total}h</b>`
         + ` <span class="ov-by">${Math.round((w.total - h.max) * 100) / 100}h over</span></div>`).join('')
-      + '<div class="ov-sub">The worst 7 days, day by day:</div>' + chips(h.breakdown, true)
+      + '<div class="ov-sub">The running 7 days, day by day:</div>' + chips(h.breakdown, true)
       + tail(h, fixLi, `Changing ${iso ? wkd(iso) : 'that day'} alone is not enough — use one of the days above.`) + '</div>');
   }
   const r = risk.run;
@@ -451,7 +451,7 @@ export function riskCardHtml(d, risk, iso, foot = '✓ = already worked. Click a
     const wins = (r.wins || []).filter((w, i, a) => a.findIndex((v) => v.got.join() === w.got.join()) === i);
     parts.push(`<div class="ov-card"><div class="ov-title">${esc(d.name)} works ${longest} days in 7 (usual max ${r.maxDays})</div>`
       + wins.slice(0, 3).map((w) => `<div class="ov-win">${mdy(w.start)} → ${mdy(w.end)}: <b>${w.got.length} days</b></div>`).join('')
-      + '<div class="ov-sub">The worst 7 days — the days worked:</div>' + chips(r.breakdown, false)
+      + '<div class="ov-sub">The running 7 days — the days worked:</div>' + chips(r.breakdown, false)
       + (!r.hot.length ? '<div class="ov-note">These days are already worked — nothing left to change this week.</div>'
         : (off.length ? `<div class="ov-sub">Back to ${r.maxDays} days — any one of these:</div><ul class="ov-fix">${off.map(offLi).join('')}</ul>` : '')
           + (safe.length ? `<div class="ov-sub">${off.length ? 'Or keep' : 'Keep'} the ${longest} days under ${r.maxH || 60}h in 7 days — any one of these:</div><ul class="ov-fix">${safe.map(safeLi).join('')}</ul>` : '')
