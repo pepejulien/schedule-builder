@@ -371,6 +371,11 @@ tr.cand-row.unavail td:first-child { box-shadow: inset 3px 0 0 var(--err); }
 .confirm-overlay .limit-modal { border-top-color: #df7332; }
 .confirm-overlay .override-modal p, .confirm-overlay .override-modal li { color: var(--ink); }
 .confirm-overlay .override-modal .hint, .confirm-overlay .override-modal .muted { color: var(--ink2); }
+/* ...and solid on the Hub too (#3591): the Hub's skin (/lib/jajb-skin.js) paints every .card as glass, and its schedule
+   dark tune makes it see-through (html.jajb-dark .card{background-color:transparent!important} + a 72% fill). Every
+   pop-up and the day panel keep a solid card: the skin's own card colour (--jd-card) on the Hub, white here. */
+html body .edit-overlay > .edit-modal.card, html body .lv-pop {
+  background-color: var(--jd-card, var(--card)) !important; background-image: none !important; opacity: 1 !important; }
 li.edit-override { color: #8a231c; font-weight: 600; }
 
 /* Build: who trains whom, above the downloads */
