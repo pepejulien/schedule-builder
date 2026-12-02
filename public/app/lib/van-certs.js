@@ -6,6 +6,8 @@
 // vanBlock / canDriveVan) keeps its own copy of the same rule so a safety check never waits on a
 // network load — change both together.
 
+import { driverIds, whoIs } from './driver-identity.js';
+
 export const CERTS = ['CDV', 'EDV'];
 
 // may a driver with `cert` drive a van that needs `need` ("CDV" | "EDV" | "" = any van)?
@@ -26,7 +28,11 @@ const flKey = (s) => { const t = fold(s).replace(/[^a-z ]/g, ' ').split(/\s+/).f
 // dispatch/lists.driverInfo {name: {tid, hireDate, cert}} -> lookup(name, tid) -> "EDV" | "CDV" | "" | null
 // (null = not on Amazon's list / unknown). Transporter ID first, then the exact name, then first|last
 // when only one person has it — never a guess between two people.
+// 2026-12-02: then one of the driver's other names (driverInfo[name].aliases — a roster old name or Route
+// Tracker's spelling, e.g. "Greyson Turner" for Grace Ann Turner), exact or first|last, through
+// lib/driver-identity.js whoIs (an alias another driver's name has, or two drivers share, matches nobody).
 export function certIndex(info) {
+  const ids = driverIds(info);
   const byTid = new Map(), byName = new Map(), byFl = new Map(), flDup = new Set();
   for (const [name, d] of Object.entries(info || {})) {
     if (!d || typeof d !== 'object') continue;
@@ -42,6 +48,8 @@ export function certIndex(info) {
     if (t && byTid.has(t)) return byTid.get(t);
     const n = fold(name);
     if (byName.has(n)) return byName.get(n);
+    const w = whoIs(ids, name);
+    if (w && w.via === 'alias' && byName.has(fold(w.name))) return byName.get(fold(w.name));
     const k = flKey(name);
     return k && byFl.has(k) && !flDup.has(k) ? byFl.get(k) : null;
   };

@@ -19,6 +19,7 @@ import { agentTab } from './agent-tab.js';
 import { editRequest } from './solver-client.js';
 import { loadEngine, saveWeek, logLines } from './live/live-model.js';
 import { propSentence, propSides, propPlan, propRules } from './live/proposal-model.js';
+import { loadDriverIds } from './lib/driver-identity.js';
 
 // ---- live-change cards ----
 // The engine slot an Apply works in: its own, so the week open on the Live board is never swapped under it.
@@ -101,7 +102,9 @@ async function applyLive(c, done) {
     let summary = null;
     try { summary = JSON.parse(d.summary); } catch { /* the engine reads the week itself */ }
     const rep0 = await loadEngine(p.week, d.engine, SLOT, summary ? { summary } : {});
-    const plan = propPlan(p, rep0);
+    // the drivers' other names (2026-12-02): Compass may name a driver as Route Tracker spells them
+    const ids = await loadDriverIds().catch(() => null);
+    const plan = propPlan(p, rep0, ids);
     if (plan.stale) {
       try { await J.decideScheduleProposal(id, 'stale', plan.stale); } catch { /* the toast still says it */ }
       toast(plan.stale, 'warn');

@@ -11,27 +11,41 @@
 
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const tidKey = (t) => String(t || '').trim().toUpperCase();
+const flKey = (s) => { const t = fold(s).replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean); return t.length ? t[0] + '|' + t[t.length - 1] : ''; };
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-// info -> ids {byTid, byName, byAlias} (an ids already built passes through; null / {} = knows nobody)
+// info -> ids {byTid, byName, byAlias, byAliasFl} (an ids already built passes through; null / {} = knows nobody)
+// 2026-12-02 (owner: "make sure this works everywhere"): `aliases` is now the shared "other names" list — a roster
+// old name AND Route Tracker's other spellings of the same driver (Grace Ann Turner is "Greyson Turner" on Cortex
+// routes, the Assigner's EDV list and Compass). So an alias also matches by first + last (byAliasFl: "Cara Amos"
+// finds the alias "Cara Lea Amos"), only when one driver has it and it isn't the first + last of anyone's current
+// name — and an alias that is the first + last of ANOTHER driver's current name is no alias at all (never a guess).
 export function driverIds(info) {
   if (info && info.byTid instanceof Map) return info;
-  const ids = { byTid: new Map(), byName: new Map(), byAlias: new Map() };
+  const ids = { byTid: new Map(), byName: new Map(), byAlias: new Map(), byAliasFl: new Map() };
   const rows = Object.entries(info && typeof info === 'object' ? info : {})
     .map(([n, d]) => [String(n || '').replace(/\s+/g, ' ').trim(), d && typeof d === 'object' ? d : {}]).filter(([n]) => n);
+  const nameFl = new Map();                             // first|last of current names -> Set(name)
   for (const [n, d] of rows) {
     ids.byName.set(fold(n), n);
     if (tidKey(d.tid)) ids.byTid.set(tidKey(d.tid), n);
+    const k = flKey(n);
+    if (k) nameFl.set(k, (nameFl.get(k) || new Set()).add(n));
   }
-  const dup = new Set();
+  const othersFl = (k, n) => [...(nameFl.get(k) || [])].some((m) => m !== n);
+  const dup = new Set(), dupFl = new Set();
   for (const [n, d] of rows) {
     for (const a of Array.isArray(d.aliases) ? d.aliases : []) {
-      const f = fold(a);
+      const f = fold(a), k = flKey(a);
       if (!f || ids.byName.has(f)) continue;            // someone's current name is never another's old one
+      if (k && othersFl(k, n)) continue;                // nor another driver's first + last
       if (ids.byAlias.has(f) && ids.byAlias.get(f) !== n) dup.add(f); else ids.byAlias.set(f, n);
+      if (!k || nameFl.has(k)) continue;                // their own first + last: the callers' own matching finds it
+      if (ids.byAliasFl.has(k) && ids.byAliasFl.get(k) !== n) dupFl.add(k); else ids.byAliasFl.set(k, n);
     }
   }
   for (const f of dup) ids.byAlias.delete(f);           // an old name two drivers had matches neither
+  for (const k of dupFl) ids.byAliasFl.delete(k);
   return ids;
 }
 
@@ -44,7 +58,18 @@ export function whoIs(ids, name, tid) {
   if (!f) return null;
   if (ids.byName.has(f)) return { name: ids.byName.get(f), via: 'name' };
   if (ids.byAlias.has(f)) return { name: ids.byAlias.get(f), via: 'alias' };
+  const k = flKey(name);                                // first + last of one driver's alias (2026-12-02)
+  if (k && ids.byAliasFl && ids.byAliasFl.has(k)) return { name: ids.byAliasFl.get(k), via: 'alias' };
   return null;
+}
+
+// 2026-12-02: one driver, several names — does `a` (a name, optionally its Transporter ID) name the same driver as
+// `b`? Exact name (folded) first; else both resolve (whoIs) to the same current name. Unknown names only match
+// exactly. The callers keep their own first|last match for names the roster doesn't know.
+export function sameDriver(ids, a, b, tidA, tidB) {
+  if (fold(a) && fold(a) === fold(b)) return true;
+  const x = whoIs(ids, a, tidA), y = x && whoIs(ids, b, tidB);
+  return !!(x && y && x.name === y.name);
 }
 
 // The current name; the name as filed (trimmed) when the roster doesn't know it.

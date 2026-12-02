@@ -50,6 +50,20 @@ eq('remove a backup -> role backup', propPlan({ ...base, day: 'Thu', wave: '11:0
 ok('a driver not on the week = stale', !!propPlan({ ...swap, after: { driver: 'Nobody Here' } }, report2).stale);
 ok('an unknown kind is not applied', !!propPlan({ ...base, kind: 'teleport' }, report2).stale);
 
+// 2026-12-02: one driver, several names — Compass says Route Tracker's spelling ("Gale Morrow"), the row is the
+// schedule name ("Abigail Rae Morrow"); driverInfo aliases tie them. Made-up names.
+{
+  const info = { 'Abigail Rae Morrow': { tid: 'TM1', aliases: ['Gale Morrow'] }, 'Driver A': { tid: 'TA' },
+    'Wes Old': { tid: 'TW', aliases: ['Wes Lea Newer'] } };
+  const rep = { edits: [], drivers: [{ name: 'Driver A', cells: { Wed: '10:45 AM' } },
+    { name: 'Abigail Rae Morrow', cells: { Wed: '' } }, { name: 'Wes Lea Newer', cells: { Wed: '' } }] };
+  const sw = { ...swap, after: { driver: 'Gale Morrow' } };
+  eq('alias: the row under the schedule name', propPlan(sw, rep, info).payload.to_name, 'Abigail Rae Morrow');
+  ok('alias: no driverInfo = stale (no guess)', !!propPlan(sw, rep).stale);
+  eq('alias: the row still under the old name', propPlan({ ...swap, after: { driver: 'Wes Old' } }, rep, info).payload.to_name, 'Wes Lea Newer');
+  eq('alias: first|last of an alias', propPlan({ ...swap, after: { driver: 'Wes Newer' } }, rep, info).payload.to_name, 'Wes Lea Newer');
+}
+
 // the rules (add_options' day entry)
 const opts = (road, backup) => ({ days: [{ day: 'Wed', road, backup }] });
 eq('ok: nothing to ask', propRules(opts({ status: 'ok', reasons: [], limits: [] }), 'Wed', 'road'), { breaks: [], flags: {} });

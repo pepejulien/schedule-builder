@@ -2,7 +2,7 @@
 // meets the roster — weekUnavailable, the build's config (extra_unavailable, limits, locks), lockConflicts and the
 // Requests page model. Cara Lea Amos became Cara Lea Wildman at Amazon, same Transporter ID; her 12/5 day off is
 // still filed under the old name.   node tests/driver_identity_test.mjs
-import { driverIds, whoIs, currentName, renamedTo, renameTimeoff, renameLocks, renamePrefs, renameReviews,
+import { driverIds, whoIs, sameDriver, currentName, renamedTo, renameTimeoff, renameLocks, renamePrefs, renameReviews,
   oldNameRows, oldNameLine } from '../public/app/lib/driver-identity.js';
 import { weekUnavailable } from '../public/app/lib/driver-prefs.js';
 import { lockConflicts, locksForBuild, lockOf } from '../public/app/lib/locks.js';
@@ -145,6 +145,32 @@ eq('dayViews: the conflict chip + the review under the current name', [dv.chips.
 }
 eq('oldNames: from the raw feeds', oldNames(ids, { offByWeek, reviews, locksByWeek: { [W]: locks }, prefs: prefsDoc }, today).length, 4);
 ok('renameOffByWeek keeps loading / failed weeks', (() => { const x = renameOffByWeek({ a: undefined, b: null }, ids); return x.a === undefined && x.b === null; })());
+
+// 2026-12-02: aliases are the shared "other names" list (roster old names + Route Tracker spellings) — an alias also
+// matches by first + last, never a guess between two drivers. Made-up names.
+{
+  const ai = driverIds({
+    'Cora Lyn Vance': { tid: 'C1', aliases: ['Cora Lyn Pike', 'Cora Pike'] },
+    'Abigail Rae Morrow': { tid: 'M1', aliases: ['Gale Morrow', 'Abigail R Morrow'] },
+    'Ned A Shaw': { tid: 'N1', aliases: ['Ned Q Ross'] }, 'Ned B Shaw': { tid: 'N2', aliases: ['Ned Z Ross'] },
+    'Ola Own': { tid: 'O1', aliases: ['Ned Shaw', 'Gale Jo Morrow'] },
+  });
+  eq('alias exact', whoIs(ai, 'Gale Morrow'), { name: 'Abigail Rae Morrow', via: 'alias' });
+  eq('alias first|last', whoIs(ai, 'Cora Ann Pike'), { name: 'Cora Lyn Vance', via: 'alias' });
+  eq('alias first|last, two drivers: nobody', whoIs(ai, 'Ned Ross'), null);
+  eq("another driver's first|last is no alias", whoIs(ai, 'Ned Shaw'), null);
+  eq("own first|last is left to the callers' own matching", [whoIs(ai, 'Abigail R Morrow').name, whoIs(ai, 'Abigail Morrow')],
+    ['Abigail Rae Morrow', null]);
+  eq('exact alias still wins; first|last of two drivers\' aliases: nobody', [whoIs(ai, 'Gale Jo Morrow').name, whoIs(ai, 'Gale X Morrow')],
+    ['Ola Own', null]);
+  eq('currentName via alias first|last', currentName(ai, 'Cora Pike'), 'Cora Lyn Vance');
+  ok('sameDriver: alias = current name', sameDriver(ai, 'Gale Morrow', 'Abigail Rae Morrow'));
+  ok('sameDriver: two aliases of one driver', sameDriver(ai, 'Cora Lyn Pike', 'Cora Pike'));
+  ok('sameDriver: by Transporter ID', sameDriver(ai, 'Gale Morrow', 'Someone Else', '', 'M1'));
+  ok('sameDriver: different drivers', !sameDriver(ai, 'Gale Morrow', 'Cora Lyn Vance'));
+  ok('sameDriver: unknown names only exactly', sameDriver(ai, 'Zed Q', ' zed  q') && !sameDriver(ai, 'Zed Q', 'Zed R'));
+  ok('sameDriver: no ids', !sameDriver(null, 'Gale Morrow', 'Abigail Rae Morrow'));
+}
 
 console.log(`driver_identity: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.log('  FAIL ' + f); process.exit(1); }

@@ -10,6 +10,7 @@ import { parseISODate } from './lib/weeks.js';
 import { sundayOf, loadEngine, saveWeek, logLines, summaryFromReport } from './live/live-model.js';
 import { onFirebase, canLive, liveSummaryOnce, liveWeek, edvListOnce, activeListOnce } from './api.js';
 import { certIndex } from './lib/van-certs.js';
+import { driverIds, whoIs } from './lib/driver-identity.js';
 import { liveRequest } from './solver-client.js';
 
 export const AMAZON_ORIGIN = 'https://logistics.amazon.com';
@@ -88,19 +89,29 @@ export function rosterForDay(summary, iso) {
 // `names` = the list (null: couldn't read it), `certOf` = van-certs.js certIndex (null: no cert data).
 const foldName = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const flName = (s) => { const t = foldName(s).replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean); return t.length ? t[0] + '|' + t[t.length - 1] : ''; };
-export function edvMatcher(names) {
-  const full = new Set(), fl = new Map();
-  for (const n of names || []) { full.add(foldName(n)); const k = flName(n); fl.set(k, (fl.get(k) || 0) + 1); }
-  // the exact name, else first + last when only one name on the list has them
-  return (name) => full.has(foldName(name)) || fl.get(flName(name)) === 1;
+// 2026-12-02: `info` (optional) = dispatch/lists.driverInfo (or its driver-identity driverIds). One driver can be
+// written under several names: the EDV list says "Greyson Turner" where the schedule says "Grace Ann Turner" — her
+// driverInfo `aliases`. A list name and a schedule name that resolve (whoIs: Transporter ID, current name, alias
+// exact or first|last) to the same roster driver count as one; an alias two drivers share matches nobody.
+export function edvMatcher(names, info) {
+  const full = new Set(), fl = new Map(), who = new Set();
+  const ids = info ? driverIds(info) : null;
+  for (const n of names || []) {
+    full.add(foldName(n)); const k = flName(n); fl.set(k, (fl.get(k) || 0) + 1);
+    const w = whoIs(ids, n);
+    if (w) who.add(w.name);
+  }
+  // the exact name, else first + last when only one name on the list has them, else the same roster driver
+  return (name, tid) => full.has(foldName(name)) || fl.get(flName(name)) === 1
+    || (who.size > 0 && who.has((whoIs(ids, name, tid) || {}).name));
 }
-export function tagEdv(drivers, names, certOf) {
-  const onList = edvMatcher(names);
+export function tagEdv(drivers, names, certOf, info) {
+  const onList = edvMatcher(names, info);
   return (drivers || []).map((d) => {
     const cert = certOf ? certOf(d.name, d.tid) : null;
     let edv = '';
     if (!d.trainee) {
-      if (onList(d.name)) edv = cert == null || cert === 'EDV' ? 'list' : 'nocert';
+      if (onList(d.name, d.tid)) edv = cert == null || cert === 'EDV' ? 'list' : 'nocert';
       else if (cert === 'EDV') edv = 'cert';
     }
     return { ...d, edv };
@@ -174,11 +185,11 @@ export function startRosterPage(root, iso) {
     if (p.skipped.length) list.append(el('p', 'hint', 'Not in a DA box: ' + p.skipped.map((s) => `${s.name} (${s.why.toLowerCase()})`).join(', ')));
   };
   // the EDV list + certifications (2026-11-24), read once before the day is first sent
-  let edvNames = null, certOf = null;
+  let edvNames = null, certOf = null, edvIds = null;  // edvIds: the drivers' other names (2026-12-02)
   const dayPayload = (summary, rev) => {
     const r = rosterForDay(summary, iso);
     return { type: 'jajb-roster', date: iso, week, rev, label: r.label, dayName: r.dayName,
-      drivers: tagEdv(r.drivers, edvNames, certOf), skipped: r.skipped, error: r.error,
+      drivers: tagEdv(r.drivers, edvNames, certOf, edvIds), skipped: r.skipped, error: r.error,
       edvInfo: { list: edvNames ? edvNames.length : null, certs: !!certOf } };
   };
 
@@ -294,6 +305,7 @@ export function startRosterPage(root, iso) {
     const edvP = Promise.all([edvListOnce(6000).catch(() => null), activeListOnce(6000, 1500).catch(() => null)])
       .then(([names, act]) => {
         edvNames = names;
+        if (act && act.info) edvIds = driverIds(act.info);
         if (act && act.info && Object.values(act.info).some((x) => x && 'cert' in x)) certOf = certIndex(act.info);
       });
     let summary = null, rev = null;

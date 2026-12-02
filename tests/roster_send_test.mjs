@@ -90,6 +90,24 @@ ok('apply: wrong type refused', !!checkApplyMsg({ type: 'x', date: '2026-10-10',
   eq('edv: keeps the other fields', tagEdv([{ name: 'Eva Cert', tid: 'T3', portal: '10:45 AM' }], [], certOf)[0], { name: 'Eva Cert', tid: 'T3', portal: '10:45 AM', edv: 'cert' });
 }
 
+// 2026-12-02: one driver, several names — the EDV list writes Route Tracker's spelling ("Gale Morrow") for the
+// schedule's "Abigail Rae Morrow" (driverInfo aliases). Made-up names.
+{
+  const info = { 'Abigail Rae Morrow': { tid: 'TM1', cert: 'EDV', aliases: ['Gale Morrow'] },
+    'Wes Lea Newer': { tid: 'TW', cert: 'EDV', aliases: ['Wes Lea Older'] },
+    'Kim A Pratt': { tid: 'K1', aliases: ['Kip Shared'] }, 'Kim B Pratt': { tid: 'K2', aliases: ['Kip Shared'] },
+    'Ola Own': { tid: 'O1', aliases: ['Kim Pratt'] } };
+  const certOf = certIndex(info);
+  ok('edv alias: list alias -> schedule name', edvMatcher(['Gale Morrow'], info)('Abigail Rae Morrow', 'TM1'));
+  ok('edv alias: no driverInfo -> no match', !edvMatcher(['Gale Morrow'])('Abigail Rae Morrow'));
+  ok('edv alias: by Transporter ID alone', edvMatcher(['Gale Morrow'], info)('Abby M', 'TM1'));
+  ok('edv alias: list current name, schedule old name', edvMatcher(['Wes Lea Newer'], info)('Wes Lea Older'));
+  ok('edv alias: first + last of an alias', edvMatcher(['Wes Older'], info)('Wes Lea Newer'));
+  ok('edv alias: shared alias matches nobody', !edvMatcher(['Kip Shared'], info)('Kim A Pratt'));
+  ok("edv alias: another driver's first + last is no alias", !edvMatcher(['Kim Pratt'], info)('Ola Own'));
+  eq('edv alias: tagged list (EDV-certified)', tagEdv([{ name: 'Abigail Rae Morrow', tid: 'TM1' }], ['Gale Morrow'], certOf, info)[0].edv, 'list');
+}
+
 console.log(`${pass}/${pass + fail} passed`);
 if (fail) { console.log(fails.join('\n')); process.exit(1); }
 console.log('ALL PASS');

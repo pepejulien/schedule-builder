@@ -6,6 +6,7 @@
 //     add       after.driver gets a route / backup (after.role) remove     before.driver's shift → open
 // Everything here is pure: what the card says, and the Live board edit that makes it on the CURRENT board.
 import { cellInfo } from './live-model.js';
+import { driverIds, sameDriver } from '../lib/driver-identity.js';
 
 const WORKING = new Set(['road', 'bk', 'trainee', 'trainer', 'disp', 'meet']);
 const drv = (side) => String((side && (side.driver || side.name)) || '').trim();
@@ -46,10 +47,16 @@ export function propSides(p) {
   return { old: '—', new: '—' };
 }
 
-// the row of a driver on the engine report: exact name, then first|last
-function rowOf(report, name) {
+// the row of a driver on the engine report: exact name, then (2026-12-02) the one row that is the same roster driver
+// under another name — Compass may say "Greyson Turner" (Route Tracker's spelling) for the row "Grace Ann Turner",
+// her driverInfo alias (lib/driver-identity.js; ids optional) — then first|last
+function rowOf(report, name, ids) {
   const rows = (report && report.drivers) || [];
-  return rows.find((x) => fold(x.name) === fold(name)) || (flKey(name) && rows.find((x) => flKey(x.name) === flKey(name))) || null;
+  const exact = rows.find((x) => fold(x.name) === fold(name));
+  if (exact) return exact;
+  const same = ids ? rows.filter((x) => sameDriver(ids, name, x.name, '', x.tid)) : [];
+  if (same.length === 1) return same[0];
+  return (flKey(name) && rows.find((x) => flKey(x.name) === flKey(name))) || null;
 }
 // does a grid cell still hold what the proposal saw? (its exact text when Compass gave one, else the shift + wave)
 function holds(v, side, kinds, wave) {
@@ -61,11 +68,13 @@ function holds(v, side, kinds, wave) {
 // The edit on the CURRENT board (the engine's report after load_state):
 // -> {stale: why} | {op, payload, check: {name, role} | null}
 // check = whose rules to re-check before applying (the engine's add_options for that driver / day / role).
-export function propPlan(p, report) {
+// ids (optional, 2026-12-02): driverInfo or its driverIds, so a driver's other name finds their row.
+export function propPlan(p, report, ids) {
   const day = p.day, w = hhmm(p.wave);
   const STALE = { stale: 'The board changed since this was proposed. Ask Compass again.' };
   if (!day || !report) return STALE;
-  const cell = (name) => { const r = rowOf(report, name); return r ? { name: r.name, v: (r.cells || {})[day] || '' } : null; };
+  const idx = ids ? driverIds(ids) : null;
+  const cell = (name) => { const r = rowOf(report, name, idx); return r ? { name: r.name, v: (r.cells || {})[day] || '' } : null; };
   if (p.kind === 'swap') {
     const a = cell(drv(p.before)), b = cell(drv(p.after));
     if (!a || !b || !holds(a.v, p.before, ['road'], w) || WORKING.has(cellInfo(b.v).kind)) return STALE;
