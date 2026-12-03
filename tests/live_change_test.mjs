@@ -50,6 +50,29 @@ eq('remove a backup -> role backup', propPlan({ ...base, day: 'Thu', wave: '11:0
 ok('a driver not on the week = stale', !!propPlan({ ...swap, after: { driver: 'Nobody Here' } }, report2).stale);
 ok('an unknown kind is not applied', !!propPlan({ ...base, kind: 'teleport' }, report2).stale);
 
+// 2026-12-02 (card #3975): to_road — a backup moves up to a road shift, on its own wave or another one
+{
+  const rep = { edits: [], drivers: [{ name: 'Driver A', cells: { Wed: '10:45 AM Backup' } },
+    { name: 'Cara Busy', cells: { Wed: '10:25 AM' } }] };
+  const up = { ...base, kind: 'to_road', before: { driver: 'Driver A', cell: '10:45 AM Backup', role: 'backup' },
+    after: { driver: 'Driver A', role: 'road' } };
+  const up2 = { ...up, wave: '11:05 AM', after: { driver: 'Driver A', role: 'road', wave: '11:05 AM' } };
+  eq('to_road sentence', propSentence(up), 'Wed 12/2 10:45: move Driver A up from backup to a road shift');
+  eq('to_road sentence, other wave', propSentence(up2), 'Wed 12/2 11:05: move Driver A up from backup to a road shift at 11:05');
+  eq('to_road old | new', propSides(up), { old: 'Driver A · 10:45 AM Backup', new: 'Driver A · 10:45 route' });
+  eq('to_road old | new, other wave', propSides(up2), { old: 'Driver A · 10:45 AM Backup', new: 'Driver A · 11:05 route' });
+  eq('to_road -> set_role road', propPlan(up, rep), { op: 'set_role', payload: { name: 'Driver A', day: 'Wed', to: 'road' },
+    check: { name: 'Driver A', role: 'road', inRun: true } });
+  eq('to_road, after.wave = its own wave -> set_role only', propPlan({ ...up, after: { ...up.after, wave: '10:45 AM' } }, rep).op, 'set_role');
+  eq('to_road, other wave -> apply_wave then set_role', propPlan(up2, rep), { ops: [
+    { op: 'apply_wave', payload: { day: 'Wed', name: 'Driver A', wave: '11:05 AM' } },
+    { op: 'set_role', payload: { name: 'Driver A', day: 'Wed', to: 'road' } }], check: { name: 'Driver A', role: 'road', inRun: true } });
+  ok('to_road: backup cell changed = stale', !!propPlan({ ...up, before: { ...up.before, cell: '11:05 AM Backup' } }, rep).stale);
+  ok('to_road: a route, not a backup = stale', !!propPlan({ ...up, before: { driver: 'Cara Busy', cell: '10:25 AM Backup' } }, rep).stale);
+  ok('to_road: no cell, still a backup = ok', !propPlan({ ...up2, before: { driver: 'Driver A' } }, rep).stale);
+  ok('to_road: no cell, on a route = stale', !!propPlan({ ...up, before: { driver: 'Cara Busy' }, wave: '10:25 AM' }, rep).stale);
+}
+
 // 2026-12-02: one driver, several names — Compass says Route Tracker's spelling ("Gale Morrow"), the row is the
 // schedule name ("Abigail Rae Morrow"); driverInfo aliases tie them. Made-up names.
 {

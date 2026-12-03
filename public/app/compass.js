@@ -112,7 +112,7 @@ async function applyLive(c, done) {
     }
     // the rules for whoever takes the shift, on this board (Route Tracker's hours included, as the Live board checks)
     let flags = {}, warnings = [];
-    if (plan.check) {
+    if (plan.check && !plan.check.inRun) {
       const o = await editRequest('add_options', { name: plan.check.name }, SLOT);
       if (!o.ok) throw new Error(o.error.message);
       const r = propRules(o.data, p.day, plan.check.role);
@@ -124,8 +124,23 @@ async function applyLive(c, done) {
       flags = r.flags || {};
       warnings = r.breaks;
     }
-    const m = await editRequest(plan.op, { ...plan.payload, ...flags }, SLOT);
-    if (!m.ok) { toast(m.error.message, 'err'); return; }
+    // one edit, or (to_road at another wave) several in order in this slot — nothing is saved unless all go through
+    let m = null;
+    for (const s of plan.ops || [{ op: plan.op, payload: plan.payload }]) {
+      m = await editRequest(s.op, { ...s.payload, ...flags }, SLOT);
+      // inRun: the engine names what breaks (a day off / 6-day / overtime) — a pop-up, then the same edit OK'd
+      while (!m.ok && plan.check && plan.check.inRun && (m.error.kind === 'needs_confirm' || m.error.kind === 'needs_limits')) {
+        const flag = m.error.kind === 'needs_confirm' ? 'confirm_unavailable' : 'confirm_limits';
+        if (flags[flag]) break;
+        const why = m.error.kind === 'needs_confirm' ? [m.error.message.replace(/ Confirm the override first\.$/, '')]
+          : (m.error.limits || [m.error.message]);
+        if (!window.confirm(`This breaks: ${why.join('; ')}\n\nApply anyway?`)) return;
+        flags = { ...flags, [flag]: true };
+        warnings = [...warnings, ...why];
+        m = await editRequest(s.op, { ...s.payload, ...flags }, SLOT);
+      }
+      if (!m.ok) { toast(m.error.message, 'err'); return; }
+    }
     const log = logLines(rep0.edits, m.report.edits, LOG_KIND[plan.op] || 'edit');
     try {
       await saveWeek({ slot: SLOT, weekISO: p.week, meta: d.meta, report: m.report, expectRev: d.meta.rev, log,
