@@ -68,7 +68,7 @@ export function sundayOf(iso) {
 
 const DRIVER_KEYS = ['name', 'cls', 'target', 'hours', 'streak', 'road_days', 'backup_days',
   'helper_days', 'dispatch_days', 'meeting_days', 'unavailable', 'cells', 'worked_dates',
-  'day_hours', 'clock_hours', 'max7', 'act_dates', 'tid',   // tid: Route Tracker match (Jose 2026-10-08)
+  'day_hours', 'clock_hours', 'max7', 'max_days7', 'act_dates', 'tid',   // tid: Route Tracker match (Jose 2026-10-08)
   'left',    // left: the first day they don't work any more - left the company (2026-10-09)
   'unav_why'];   // why each Unavailable day is off: asked off vs a standing preference (2026-11-27)
 
