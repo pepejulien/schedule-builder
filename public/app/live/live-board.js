@@ -15,7 +15,9 @@ import { setState, setWizard, toast } from '../store.js';
 import { Banner, Spinner, Icon, download } from '../ui.js';
 import { liveRequest, warmup } from '../solver-client.js';
 import { canLive, liveWeeks, liveWeek, watchLiveWeek, watchLiveLog, watchActualHours, watchLiveNotes, saveLiveNote, watchLiveConfirms, saveLiveConfirm, watchLiveAttendance, watchLiveLate, saveLiveLate,
-  watchLiveSummary, canWatchSummary, canOffers, canTrades, activeListOnce, watchLocks, myUid, storeGet } from '../api.js';
+  watchLiveSummary, canWatchSummary, canOffers, canTrades, activeListOnce, watchLocks, myUid, storeGet, canPushCortex, pushCortex } from '../api.js';
+import { useCortexWatch, cortexDays, CortexCard, CortexWarn, warnId } from './cortex-check.js';
+import { aliasKey, cortexDates, pushAsk } from './cortex-check-model.js';
 import { notOnWeek } from '../lib/add-to-week.js';
 import { lockOf, lockTip } from '../lib/locks.js';
 import { loadLeftHide, saveLeftHide, leftKeys, newLeftKeys } from './left-hide.js';
@@ -896,6 +898,9 @@ function Board() {
   const R = useRef({});
   Object.assign(R.current, { sel, data, rep, eng, metaLive, busy, weeks, futs });
   const isFuture = (w) => !!w && (R.current.futs || []).some((x) => x.week === w);
+  // "Doesn't match Amazon" (2026-12-04, card #4010): today's and tomorrow's Amazon roster + pushes, while shown
+  const cxSt = useCortexWatch(sel && !isFuture(sel) ? cortexDates(sel, todayISO()) : []);
+  const [cxSending, setCxSending] = useState(false);
   const saving = useRef(false);
   // Speed (2026-10-08): the grid shows a version as soon as it's known and the engine catches up
   // behind it. data = {meta, summary, rev} on screen; the engine state saved with it is kept apart.
@@ -1441,6 +1446,17 @@ function Board() {
     }
   }
 
+  // "Push to Amazon" (card #4010): only after a tap and a yes; the same queue + job as the Operations page's Change in Cortex
+  async function pushToAmazon(date, moves) {
+    if (!window.confirm(pushAsk(moves))) return;
+    setCxSending(true);
+    try {
+      await pushCortex(date, moves);
+      toast('Sent to Amazon\'s queue — it shows "Push waiting" until it\'s done.');
+    } catch (e) { toast('Not sent: ' + (e.message || e), 'err'); }
+    finally { setCxSending(false); }
+  }
+
   async function downloadXlsx() {
     if (R.current.eng.status !== 'ready') { toast('The engine is still loading — try again in a few seconds.', 'warn'); return; }
     const m = await liveRequest('export_xlsx', {});
@@ -1640,10 +1656,30 @@ function Board() {
   const pickMode = (m) => { setMode(m); saveMode(m); };
   const subLine = (x) => html`<div class="lv-sub">Week: ${x.clock_hours ?? x.hours}h${endISO && x.day_hours
     ? html` · <span class=${max7Cls(last7(x.day_hours, endISO))}>Last 7d: ${last7(x.day_hours, endISO)}h</span>` : ''}</div>`;
+  // "Doesn't match Amazon" (card #4010): the warnings of today / tomorrow, each on its driver's row
+  const cxDays = cortexDays(view, today, cxSt, aliasKey(idsOf));
+  const cxCan = canPushCortex();
+  const cxRow = new Map(cxDays.flatMap((d) => (d.res && d.res.checked ? d.res.items : [])
+    .filter((it) => it.kind !== 'not_on_board').map((it) => [warnId(d.date, it.name), [d, it]])));
+  const cxWarn = (name, date) => { const w = cxRow.get(warnId(date, name)); return w ? html`<${CortexWarn} d=${w[0]} item=${w[1]}
+    canPush=${cxCan} sending=${cxSending} onPush=${pushToAmazon} />` : ''; };
+  // the count's tap: the first warning (on a phone's Day view, its day first)
+  const cxJump = () => {
+    const first = cxDays.find((d) => d.res && d.res.checked && d.res.items.length);
+    if (!first) return;
+    const it = first.res.items.find((x) => x.kind !== 'not_on_board');
+    if (dayMode && it) setPday(first.day);
+    setTimeout(() => {
+      const el = (it && document.querySelector(`[data-cx-warn="${CSS.escape(warnId(first.date, it.name))}"]`))
+        || document.querySelector('[data-cx-warn]');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  };
 
   return html`<div>
     ${eng.status === 'error' ? html`<${Banner} kind="err">The rules engine didn't load: ${eng.error}
       <div><button class="small" onClick=${() => openWeek(sel)}>Try again</button></div><//>` : ''}
+    <${CortexCard} days=${cxDays} canPush=${cxCan} sending=${cxSending} onPush=${pushToAmazon} onJump=${cxJump} />
     <${AlertCards} week=${sel} missing=${missingDays(data.summary, actList, confirms, today)}
       rows=${rtMismatches(view, actList, today)} onOpen=${(c) => { setPop(null); setCell(c); }}
       loaded=${'cur' in actDocs && 'prev' in actDocs} />
@@ -1705,7 +1741,7 @@ function Board() {
         Block=${Block} subLine=${subLine} routeFor=${routeFor} bkFor=${bkFor} markOf=${markOf} notes=${notes} lates=${lates}
         locks=${locksNow} risks=${risks} ready=${ready} busy=${busy} onCell=${(name, day) => setCell({ name, day })}
         goneOn=${goneOn} showGone=${showGone} today=${today} leftHide=${leftHide} onLeftHide=${setLeftHide} leftAll=${leftNow}
-        onCounts=${setCounter} onFind=${goFind} strip=${html`${stripFor(vday)}${tradesFor(vday)}`}
+        onCounts=${setCounter} onFind=${goFind} strip=${html`${stripFor(vday)}${tradesFor(vday)}`} warn=${cxWarn}
         onPost=${canOffers() ? (date) => setPostAt(date) : null}
         offerLine=${canOffers() ? (date) => html`<${OfferDayLine} date=${date} />` : null} />` : html`
       <div class="row lv-dayf">
@@ -1765,7 +1801,8 @@ function Board() {
                   ${sortBy === 'name' ? html` <span class="chip ${tm.chip} tier-mini">${tm.short}</span>` : ''}
                   ${(x.helper_days || []).length ? html` <span class="chip trainer-chip" title="Trains a new hire this week">Trainer</span>` : ''}
                   ${subLine(x)}
-                  ${now && now.texts.length ? html`<div class=${'lv-sub ' + (now.level === 'warn' ? 'lv-warn' : 'lv-bad')}><b>Today: ${now.texts.join(' · ')}</b></div>` : ''}</td>
+                  ${now && now.texts.length ? html`<div class=${'lv-sub ' + (now.level === 'warn' ? 'lv-warn' : 'lv-bad')}><b>Today: ${now.texts.join(' · ')}</b></div>` : ''}
+                  ${cxDays.map((d) => cxWarn(x.name, d.date))}</td>
                 ${view.days.map((dd) => {
                   const v = (x.cells || {})[dd.day] || '';
                   const c = cellInfo(v);

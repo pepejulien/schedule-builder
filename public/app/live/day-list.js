@@ -41,7 +41,7 @@ export function DayPills({ view, day, today, onPick, dot }) {
 // (unless showGone), else tagged Left so the shift gets covered
 export function DayList({ view, viewRT, day, match, searching, Block, subLine, routeFor, bkFor, markOf, notes, lates, locks, risks,
   ready, busy, onCell, onCounts, onFind, strip, onPost, offerLine, goneOn = () => false, showGone = false,
-  today = '', leftHide = null, onLeftHide = null, leftAll = [] }) {
+  today = '', leftHide = null, onLeftHide = null, leftAll = [], warn = null }) {
   const dd = view.days.find((x) => x.day === day) || view.days[0];
   const date = parseISODate(dd.date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
   const g = { wave: {}, bk: [], trainer: [], other: [], rt: [], out: [], left: [], off: [], free: [] };
@@ -88,8 +88,11 @@ export function DayList({ view, viewRT, day, match, searching, Block, subLine, r
         ${subLine(x)}
         ${now && now.texts.length && now.date === dd.date ? html`<div class=${'lv-sub ' + (now.level === 'warn' ? 'lv-warn' : 'lv-bad')}><b>Today: ${now.texts.join(' · ')}</b></div>` : ''}
       </div>`;
-    return tap ? html`<button class="lvd-row" onClick=${() => onCell(x.name, dd.day)}>${body}</button>`
+    const el = tap ? html`<button class="lvd-row" onClick=${() => onCell(x.name, dd.day)}>${body}</button>`
       : html`<div class="lvd-row lvd-static">${body}</div>`;
+    // "Doesn't match Amazon" (card #4010) under the row: it has buttons, so not inside the row's own button
+    const w = warn && !x.notScheduled ? warn(x.name, dd.date) : '';
+    return w ? html`${el}<div class="lvd-cx">${w}</div>` : el;
   };
   const section = (key, head, rows, sort, opts = {}) => {
     if (!rows.length && !opts.always) return '';

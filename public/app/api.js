@@ -24,7 +24,7 @@ export const onFirebase = () => typeof window !== 'undefined' && !!window.JAJB;
 // didn't save or open; jajb.js's own check still answers 'conflict' when the Hub holds a newer one.
 const AGENT_READS = new Set(['ready', 'user', 'me', 'onMe', 'has', 'isOwner', 'waitMe', 'watch',
   'scheduleGet', 'scheduleWeeks', 'scheduleWeekData', 'scheduleTraining', 'driverBoardData',
-  'scheduleDrafts', 'scheduleDraftData']);
+  'scheduleDrafts', 'scheduleDraftData', 'cortexMismatches']);
 const AGENT_WRITES = {
   schedulePut: (name) => ['standing', 'aliases', 'drivers'].includes(name),
   saveScheduleTraining: () => true,
@@ -583,3 +583,18 @@ export const canTrades = () => onFirebase() && typeof window.JAJB.watchDriverTra
 export const watchTrades = (week, cb) => (canTrades() ? window.JAJB.watchDriverTrades(week, cb) : (cb([]), () => {}));
 export const watchTradeProps = (tradeId, cb) => (onFirebase() && typeof window.JAJB.watchTradeProps === 'function'
   ? window.JAJB.watchTradeProps(tradeId, cb) : (cb([]), () => {}));
+
+// Board vs Amazon (2026-12-04, card #4010): Amazon's roster of a day + the pushes on record (watchCortexCheck ->
+// {cortex, swaps, byhand}), the Assigner's route codes (watchAssignerWork), the Hub's comparison (cortexMismatches,
+// pure). Every Schedule Builder login may read them; only an Assigner or Fleet login may queue a push
+// (sendCortexSwap, the Operations page's "Change in Cortex" job) — never an agent tab. An older jajb.js has none:
+// canCortexCheck() is false and the board shows nothing.
+export const canCortexCheck = () => onFirebase() && typeof window.JAJB.watchCortexCheck === 'function'
+  && typeof window.JAJB.cortexMismatches === 'function';
+export const watchCortexCheck = (day, cb) => (canCortexCheck() ? window.JAJB.watchCortexCheck(day, cb) : () => {});
+export const watchAssignerWork = (day, cb) => (onFirebase() && typeof window.JAJB.watchAssignerWork === 'function'
+  ? window.JAJB.watchAssignerWork(day, cb) : (cb(null), () => {}));
+export const cortexMismatches = (board, check, opts) => window.JAJB.cortexMismatches(board, check, opts);
+export const canPushCortex = () => canCortexCheck() && !agentTab() && typeof window.JAJB.sendCortexSwap === 'function'
+  && typeof window.JAJB.has === 'function' && (window.JAJB.has('assigner') || window.JAJB.has('fleet'));
+export const pushCortex = (day, moves) => noAgent('sendCortexSwap') || window.JAJB.sendCortexSwap(day, moves);

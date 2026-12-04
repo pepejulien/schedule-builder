@@ -698,6 +698,24 @@ table.lv-grid { font-size: 12.5px; }
 .ms-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 button.ms-hide { flex-shrink: 0; font-size: 13px; }
 button.ms-showhidden { display: block; margin: 0 0 10px; font-size: 13px; font-weight: 500; color: var(--ink2); }
+/* "Doesn't match Amazon" (2026-12-04, card #4010): the count at the top, each warning on its driver's row.
+   See-through warn tints and inherited text, so the Hub's dark skin keeps them readable */
+.cx-card { border-left: 5px solid var(--warn); }
+.cx-card.cx-quiet { border-left-color: var(--line); padding-top: 10px; padding-bottom: 10px; }
+button.cx-count { font-size: 15px; font-weight: 700; color: #b26a12; text-align: left; }
+.cx-unread { font-size: 13px; }
+.cx-norow { margin-top: 6px; }
+.cx-norow .cx-warn { margin-top: 6px; }
+.cx-warn { margin-top: 5px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(201,143,34,.45);
+  background: rgba(201,143,34,.10); font-size: 12px; line-height: 1.35; white-space: normal; text-align: left; min-width: 180px; max-width: 340px; }
+.cx-card .cx-warn { max-width: none; }
+.cx-says b { color: #b26a12; }
+.cx-push { margin-top: 2px; font-weight: 600; opacity: .85; }
+.cx-failed .cx-push, .cx-done_differs .cx-push { color: var(--err); opacity: 1; }
+.cx-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.lvd-cx { padding: 0 10px 9px; }
+.lvd-cx .cx-warn { max-width: none; margin-top: 0; font-size: 12.5px; }
+html.jajb-dark button.cx-count, html.jajb-dark .cx-says b { color: #f0b860; }
 .btnlink { display: inline-block; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; }
 
 /* ---- Drivers page (standing preferences) ---- */

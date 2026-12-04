@@ -140,6 +140,18 @@
 > beats an asked-off day; a lock there is dropped with a warning). An end date before the Sunday leaves them out of
 > the build on both paths. Test: `node tests/left_midweek_test.mjs` (real builds of the Week-40 fixture).
 
+> **Doesn't match Amazon (2026-12-04, Firebase only; card #4010 / #4234):** for today and tomorrow (when the shown week
+> has them) the Live board keeps `JAJB.watchCortexCheck(day)` (Amazon's roster `roster_cortex/{day}` + the pushes on
+> record) and `JAJB.watchAssignerWork(day)` (route codes: `{driver: code}`; refused for a Schedule-only login — then
+> only times are compared). The day's road drivers (a wave, not a backup, not `TRAIN helper` — Compass `_road_cell`)
+> go to the Hub's `JAJB.cortexMismatches(board, check, {toPortal: scheduleToPortal, key})` (`key`: first|last after
+> `driver-identity.js` old / other names). Top of the board: "N moves don't match Amazon" (tap = first one) and
+> "Amazon's roster not read yet for <day>"; each warning sits on the driver's row (people only Amazon has: under the
+> count) with the push on record. **Push to Amazon** / **Push both** (a trade, one job) shows only for an Assigner or
+> Fleet login, never in an agent tab, not while a push is waiting, and asks first: `JAJB.sendCortexSwap(day, moves)`,
+> the Operations page's "Change in Cortex" job. Nothing of the board's own (moves, saves, change log) changes.
+> `app/live/cortex-check.js` (+ the pure `cortex-check-model.js`); test: `node tests/cortex_check_test.mjs`.
+
 A web app that lets an HR person build the weekly Amazon DSP driver schedule for
 JAJB Logistics (station WWV9) without touching Claude Code: fill in the week's
 inputs, click **Build**, download the finished `Week-NN-Schedule.xlsx`.
