@@ -1,7 +1,7 @@
 // "Doesn't match Amazon" on the Live board (2026-12-04, card #4010 / #4234). For today and tomorrow (when the shown
 // week has them): one watchCortexCheck + one watchAssignerWork per day; the Hub compares the day's road drivers with
-// Amazon's roster (cortex-check-model.js). The count sits at the top of the board; each warning sits on the driver's
-// row (people Amazon has but the board doesn't are listed under the count). "Push to Amazon" only queues the
+// Amazon's roster (cortex-check-model.js). The count sits at the top of the board, with the people Amazon has but the
+// board doesn't listed under it; the drivers' rows show no warning box (idea, 2026-12-05). "Push to Amazon" only queues the
 // Operations page's "Change in Cortex" job after a tap and a yes — nothing is pushed by itself, and the board's own
 // moves, saves and change log are never touched here.
 import { html } from '../preact-setup.js';

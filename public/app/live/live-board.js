@@ -16,7 +16,7 @@ import { Banner, Spinner, Icon, download } from '../ui.js';
 import { liveRequest, warmup } from '../solver-client.js';
 import { canLive, liveWeeks, liveWeek, watchLiveWeek, watchLiveLog, watchActualHours, watchLiveNotes, saveLiveNote, watchLiveConfirms, saveLiveConfirm, watchLiveAttendance, watchLiveLate, saveLiveLate,
   watchLiveSummary, canWatchSummary, canOffers, canTrades, activeListOnce, watchLocks, myUid, storeGet, canPushCortex, pushCortex, readCortexAgain } from '../api.js';
-import { useCortexWatch, cortexDays, CortexCard, CortexWarn, warnId } from './cortex-check.js';
+import { useCortexWatch, cortexDays, CortexCard } from './cortex-check.js';
 import { aliasKey, cortexDates, pushAsk, dismiss as cxDismissOne } from './cortex-check-model.js';
 import { notOnWeek } from '../lib/add-to-week.js';
 import { lockOf, lockTip } from '../lib/locks.js';
@@ -1665,24 +1665,14 @@ function Board() {
   const pickMode = (m) => { setMode(m); saveMode(m); };
   const subLine = (x) => html`<div class="lv-sub">Week: ${x.clock_hours ?? x.hours}h${endISO && x.day_hours
     ? html` · <span class=${max7Cls(last7(x.day_hours, endISO))}>Last 7d: ${last7(x.day_hours, endISO)}h</span>` : ''}</div>`;
-  // "Doesn't match Amazon" (card #4010): the warnings of today / tomorrow, each on its driver's row
+  // "Doesn't match Amazon" (card #4010): today / tomorrow. No box on the driver rows any more (idea, 2026-12-05) —
+  // the count at the top and its list of people with no row stay
   const cxDays = cortexDays(view, today, cxSt, aliasKey(idsOf));
   const cxCan = canPushCortex();
-  const cxRow = new Map(cxDays.flatMap((d) => (d.res && d.res.checked ? d.res.items : [])
-    .filter((it) => it.kind !== 'not_on_board').map((it) => [warnId(d.date, it.name), [d, it]])));
-  const cxWarn = (name, date) => { const w = cxRow.get(warnId(date, name)); return w ? html`<${CortexWarn} d=${w[0]} item=${w[1]}
-    canPush=${cxCan} sending=${cxSending} onPush=${pushToAmazon} onRead=${cxReadAgain} onDismiss=${cxDismiss} />` : ''; };
-  // the count's tap: the first warning (on a phone's Day view, its day first)
+  // the count's tap: the first warning still shown (the people with no row, in the card)
   const cxJump = () => {
-    const first = cxDays.find((d) => d.res && d.res.checked && d.res.items.length);
-    if (!first) return;
-    const it = first.res.items.find((x) => x.kind !== 'not_on_board');
-    if (dayMode && it) setPday(first.day);
-    setTimeout(() => {
-      const el = (it && document.querySelector(`[data-cx-warn="${CSS.escape(warnId(first.date, it.name))}"]`))
-        || document.querySelector('[data-cx-warn]');
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 60);
+    const el = document.querySelector('[data-cx-warn]');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
   return html`<div>
@@ -1750,7 +1740,7 @@ function Board() {
         Block=${Block} subLine=${subLine} routeFor=${routeFor} bkFor=${bkFor} markOf=${markOf} notes=${notes} lates=${lates}
         locks=${locksNow} risks=${risks} ready=${ready} busy=${busy} onCell=${(name, day) => setCell({ name, day })}
         goneOn=${goneOn} showGone=${showGone} today=${today} leftHide=${leftHide} onLeftHide=${setLeftHide} leftAll=${leftNow}
-        onCounts=${setCounter} onFind=${goFind} strip=${html`${stripFor(vday)}${tradesFor(vday)}`} warn=${cxWarn}
+        onCounts=${setCounter} onFind=${goFind} strip=${html`${stripFor(vday)}${tradesFor(vday)}`}
         onPost=${canOffers() ? (date) => setPostAt(date) : null}
         offerLine=${canOffers() ? (date) => html`<${OfferDayLine} date=${date} />` : null} />` : html`
       <div class="row lv-dayf">
@@ -1810,8 +1800,7 @@ function Board() {
                   ${sortBy === 'name' ? html` <span class="chip ${tm.chip} tier-mini">${tm.short}</span>` : ''}
                   ${(x.helper_days || []).length ? html` <span class="chip trainer-chip" title="Trains a new hire this week">Trainer</span>` : ''}
                   ${subLine(x)}
-                  ${now && now.texts.length ? html`<div class=${'lv-sub ' + (now.level === 'warn' ? 'lv-warn' : 'lv-bad')}><b>Today: ${now.texts.join(' · ')}</b></div>` : ''}
-                  ${cxDays.map((d) => cxWarn(x.name, d.date))}</td>
+                  ${now && now.texts.length ? html`<div class=${'lv-sub ' + (now.level === 'warn' ? 'lv-warn' : 'lv-bad')}><b>Today: ${now.texts.join(' · ')}</b></div>` : ''}</td>
                 ${view.days.map((dd) => {
                   const v = (x.cells || {})[dd.day] || '';
                   const c = cellInfo(v);
