@@ -16,7 +16,7 @@ import { computeTiers, validateDb, sanityWarnings } from './board-metrics.js';
 import { matchName } from './names.js';
 import { deriveGroup, groupToValue, hasTierOverlap } from './config-assemble.js';
 import { assembleFromWizard } from '../build-inputs.js';
-import { loadEngine, prevISO, actualList, prevWorkedFrom } from '../live/live-model.js';
+import { loadEngine, prevISO, actualList, prevWorkedFrom, prevDutyFrom } from '../live/live-model.js';
 import { editRequest } from '../solver-client.js';
 
 // ── Step 4's standing settings (schedule/standing) — the defaults before anything was saved ──
@@ -161,7 +161,12 @@ export async function buildFiles(wizard) {
     } catch { /* last week counts as planned */ }
     try {
       const p = await liveWeek(prevISO(wizard.week.startISO));
-      if (p) config.prev_worked = prevWorkedFrom(JSON.parse(p.summary));
+      if (p) {
+        const sm = JSON.parse(p.summary);
+        config.prev_worked = prevWorkedFrom(sm);
+        const duty = prevDutyFrom(sm);       // last week's meetings / Dispatch (2026-12-04)
+        if (duty) config.prev_duty = duty;
+      }
     } catch { /* not published: the uploaded prior week (if any) is used */ }
   }
   let prefsText = null;

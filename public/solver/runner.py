@@ -183,6 +183,10 @@ def _driver_rows(res):
             max7=_num(_max7(_day_hours(res, dr), [res.DATEALL[d] for d in ALL_DAYS])[0]),
             # days this week whose hours are ACTUAL (Route Tracker clock-outs), not planned
             act_dates=sorted(k.isoformat() for k in (dr.get("h_act") or {})),
+            # meeting / Dispatch dates, last week's included: Route Tracker doesn't track them, so
+            # the browser's mergeActual mustn't zero them (2026-12-04)
+            duty_dates=sorted({res.DATEALL[d].isoformat() for d in set(dr["meet"]) | set(dr["extra"])
+                               if d in res.DATEALL} | {k.isoformat() for k in (dr.get("d_prev") or {})}),
         ))
     rows.sort(key=lambda r: (-r["hours"], r["name"]))
     return rows
@@ -317,7 +321,7 @@ def _build_with_auto_trainers(cfg):
     share a feasible day with the trainee is swapped for the next trainer and
     the week is rebuilt (bounded). Returns (cfg_used, res, notes)."""
     auto = [a for a in (cfg.get("auto_training") or []) if a.get("trainee")]
-    hook = _prev_hook(cfg.get("actual"))
+    hook = _prev_hook(cfg.get("actual"), cfg.get("prev_duty"))
     if not auto:
         return cfg, build_schedule(cfg, hook), []
 
@@ -382,7 +386,7 @@ def _build_with_auto_trainers(cfg):
     return c, res, notes
 
 
-def _prev_hook(actual):
+def _prev_hook(actual, prev_duty=None):
     """Hand build_schedule last week's REAL worked days (Route Tracker clock-outs)
     BEFORE it places anyone, so the days-in-a-row and 6-in-7 rules see them while
     building, not only in the check afterwards."""
@@ -390,7 +394,9 @@ def _prev_hook(actual):
         return None
 
     def hook(roster, dateall, ph):
-        _apply_actual(Result(roster=roster, DATEALL=dateall, PH=ph), actual)
+        r = Result(roster=roster, DATEALL=dateall, PH=ph)
+        _set_prev_duty(r, prev_duty)
+        _apply_actual(r, actual)
     return hook
 
 
@@ -494,6 +500,7 @@ def run(config_path):
             _force_exact(res)
             tnotes = []
         res.notes = list(res.notes) + tnotes
+        _set_prev_duty(res, cfg.get("prev_duty"))
         if _apply_actual(res, cfg.get("actual")):   # last week's REAL hours (Route Tracker)
             res.notes = list(res.notes) + ["Last week's hours: actual clock-outs from Route Tracker"]
         write_xlsx(res)                       # -> cfg['out']
@@ -671,6 +678,31 @@ def _matcher(recs, roster=None):
     return match_one
 
 
+def _set_prev_duty(res, prev_duty):
+    """prev_duty: {name: {ISO: hours}} - LAST week's meeting / Dispatch days, from its own Live
+    board. Route Tracker doesn't track those, so _apply_actual must not read "no clock-out" there
+    as "didn't work" (2026-12-04: a Monday meeting dropped out and a 7th day in a row got through).
+    Sets dr["d_prev"] = {date: hours}; a driver it doesn't name keeps what they had."""
+    if not prev_duty:
+        return
+    start = res.DATEALL["Sun"]
+    lo = start - 7 * ONE
+    byn = {norm(k): v for k, v in prev_duty.items()}
+    for dr in res.roster:
+        got = byn.get(norm(dr["name"]))
+        if got is None:
+            continue
+        out = {}
+        for iso, h in (got or {}).items():
+            try:
+                d = datetime.date.fromisoformat(iso)
+            except Exception:  # noqa: BLE001
+                continue
+            if lo <= d < start and _num(h):
+                out[d] = _num(h)
+        dr["d_prev"] = out
+
+
 def _apply_actual(res, actual):
     """actual: [{name, keys: ["first|last", ...], tid, days: {ISO: hours}}].
     Returns how many roster drivers got actual hours."""
@@ -713,13 +745,18 @@ def _apply_actual(res, actual):
         # a meeting or Dispatch day isn't something Route Tracker tracks (2026-10-10): no
         # clock-out there is not "didn't work" - it keeps its scheduled hours (meeting 2h,
         # Dispatch 12h) and stays a worked day
+        # - last week's too (d_prev, 2026-12-04)
+        dprev = dr.get("d_prev") or {}
         duty = {res.DATEALL[x] for x in set(dr.get("meet") or ()) | set(dr.get("extra") or ())
-                if x in res.DATEALL}
+                if x in res.DATEALL} | set(dprev)
         for d in tracked - open_days - duty:  # tracked days without them: they didn't work
             if start <= d:
                 act.setdefault(d, 0)
             else:
                 prev.setdefault(d, 0)
+        for d, h in dprev.items():            # a duty day with no clock-out: its scheduled hours
+            if not prev.get(d):
+                prev[d] = h
         dr["h_act"] = act
         if prev:
             hp = dict(dr.get("h_prev") or {x: res.PH for x in dr["w_prev"]})
@@ -2864,7 +2901,8 @@ def export_state(payload_json):  # noqa: ARG001
 
 def load_state(payload_json):
     """payload: {state, out?, today?: ISO (the board's date), prev_worked?: {name: [ISO dates]},
-    prev_hours?: {name: {ISO date: hours}}, actual?: [see _apply_actual]}. Rehydrate a
+    prev_hours?: {name: {ISO date: hours}}, prev_duty?: {name: {ISO date: hours}} (see
+    _set_prev_duty), actual?: [see _apply_actual]}. Rehydrate a
     saved week into the current slot. prev_worked (last week's REAL worked
     days, from its own Live board) replaces the tail read from the uploaded
     file, so a midweek extra shift last Saturday still counts toward this
@@ -2909,6 +2947,7 @@ def load_state(payload_json):
                                     if lo <= datetime.date.fromisoformat(k) < start and h}
         _STATE["today"] = None
         _take_today(p)            # before the hours: "a day that's over" uses it (Jose 2026-10-08)
+        _set_prev_duty(res, p.get("prev_duty"))   # last week's meetings / Dispatch (2026-12-04)
         _apply_actual(res, p.get("actual"))
         _STATE.update(cfg=res.cfg, res=res, edits=list(st.get("edits", [])), undo=[],
                       ovr_unav={tuple(x) for x in st.get("ovr_unav", [])},

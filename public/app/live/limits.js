@@ -71,8 +71,10 @@ function mergeOne(d, a, { dates, start, tracked, dayOf = {}, lim = {} }) {
     const cell = (d.cells || {})[dayOf[iso]];
     if (isDuty(cell) && !(Number((a.days || {})[iso]) > 0)) duty[iso] = Number((d.day_hours || {})[iso]) || shiftHours(cell, lim);
   }
+  // last week's meeting / Dispatch days too (the engine's duty_dates, 2026-12-04): their hours stay
+  const dutyAll = new Set(d.duty_dates || []);
   const missed = {};
-  for (const iso of tracked) if (!Number((a.days || {})[iso]) && !(a.open || []).includes(iso) && !(iso in duty)) missed[iso] = 0;
+  for (const iso of tracked) if (!Number((a.days || {})[iso]) && !(a.open || []).includes(iso) && !(iso in duty) && !dutyAll.has(iso)) missed[iso] = 0;
   const day_hours = { ...(d.day_hours || {}), ...missed, ...a.days, ...duty };
   const clock_hours = Object.entries(day_hours).filter(([k2]) => k2 >= start).reduce((t, [, h]) => t + Number(h || 0), 0);
   let max7 = 0;

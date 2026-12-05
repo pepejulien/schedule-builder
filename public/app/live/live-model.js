@@ -70,7 +70,8 @@ const DRIVER_KEYS = ['name', 'cls', 'target', 'hours', 'streak', 'road_days', 'b
   'helper_days', 'dispatch_days', 'meeting_days', 'unavailable', 'cells', 'worked_dates',
   'day_hours', 'clock_hours', 'max7', 'max_days7', 'act_dates', 'tid',   // tid: Route Tracker match (Jose 2026-10-08)
   'left',    // left: the first day they don't work any more - left the company (2026-10-09)
-  'unav_why'];   // why each Unavailable day is off: asked off vs a standing preference (2026-11-27)
+  'unav_why',    // why each Unavailable day is off: asked off vs a standing preference (2026-11-27)
+  'duty_dates']; // meeting / Dispatch dates, last week's too: mergeActual keeps their hours (2026-12-04)
 
 export function summaryFromReport(r, meta) {
   const chk = r.check || {};
@@ -106,6 +107,26 @@ export function prevWorkedFrom(summary) {
   return Object.fromEntries((summary.drivers || []).map((d) => [d.name, d.worked_dates || []]));
 }
 
+// {name: {ISO date: hours}} — last week's meeting / Dispatch days. Route Tracker doesn't track
+// those, so the engine must not read "no clock-out" there as "didn't work" (2026-12-04: a Monday
+// meeting dropped out and a 7th day in a row got through). null when there are none.
+export function prevDutyFrom(summary) {
+  const dateOf = Object.fromEntries((summary.days || []).map((x) => [x.day, x.date]));
+  const lim = summary.limits || {};
+  const out = {};
+  for (const d of (summary.drivers || [])) {
+    const m = {};
+    for (const [days, h] of [[d.meeting_days, lim.backup_hours || 2], [d.dispatch_days, lim.dispatch_hours || 12]]) {
+      for (const day of days || []) {
+        const iso = dateOf[day];
+        if (iso) m[iso] = Number((d.day_hours || {})[iso]) || h;
+      }
+    }
+    if (Object.keys(m).length) out[d.name] = m;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 // {name: {ISO date: hours}} — last week's on-the-clock hours, for the 60h rule.
 export function prevHoursFrom(summary) {
   const out = {};
@@ -126,7 +147,7 @@ export const ACT_LOADED = {};
 // Last week's tail ({rev, prev, prevHours}), kept per week (2026-10-08): a week that's over rarely
 // changes, so it's read once — its summary doc only, not its engine state — and again only when its
 // rev moves. The Live board keeps a listener on it that feeds notePrevSummary.
-const NO_TAIL = { rev: null, prev: null, prevHours: null };
+const NO_TAIL = { rev: null, prev: null, prevHours: null, prevDuty: null };
 const TAILS = {};
 // doc = {json, rev} | null (not published). true = the tail changed.
 export function notePrevSummary(weekISO, doc) {
@@ -136,7 +157,7 @@ export function notePrevSummary(weekISO, doc) {
   if (rev === null) { TAILS[weekISO] = NO_TAIL; return true; }
   let sm;
   try { sm = JSON.parse(doc.json); } catch { return false; }
-  TAILS[weekISO] = { rev, prev: prevWorkedFrom(sm), prevHours: prevHoursFrom(sm) };
+  TAILS[weekISO] = { rev, prev: prevWorkedFrom(sm), prevHours: prevHoursFrom(sm), prevDuty: prevDutyFrom(sm) };
   return true;
 }
 export const prevTailRev = (weekISO) => (TAILS[weekISO] ? TAILS[weekISO].rev : undefined);
@@ -181,7 +202,8 @@ export async function loadEngine(weekISO, engineJson, slot = 'live', opts = {}) 
   if (opts.live && !opts.live()) return null;
   ACT_LOADED[weekISO] = { cur: actualSig(actCur), prev: actualSig(actPrev), confirm: workedSig(confirms), prevRev: tail.rev };
   const m = await editRequest('load_state',
-    { state: engineJson, out: `/work/${slot}.xlsx`, prev_worked: tail.prev, prev_hours: tail.prevHours, actual }, slot);
+    { state: engineJson, out: `/work/${slot}.xlsx`, prev_worked: tail.prev, prev_hours: tail.prevHours,
+      prev_duty: tail.prevDuty, actual }, slot);
   if (!m.ok) throw Object.assign(new Error(m.error.message), { kind: m.error.kind });
   return m.report;
 }
