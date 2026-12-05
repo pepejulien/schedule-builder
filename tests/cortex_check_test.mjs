@@ -120,6 +120,14 @@ eq('alias key: other names are the same person', [key('Greyson Turner'), key('Gr
   ['grace|turner', 'grace|turner', 'daniel|lynch']);
 ok('alias key: none without the roster', M.aliasKey(null) === null);
 
+// ---- today: a driver who called off is still on Amazon's roster - not a mismatch (2026-12-04) ----
+{
+  const v2 = { drivers: [{ name: 'Ariell Shirley', cells: { Thu: 'Called out' } }, { name: 'Neil McCoy', cells: { Thu: 'No-show' } }, { name: 'Ann Other', cells: { Thu: 'Day off' } }] };
+  const fake = () => ({ checked: true, items: ['ariell|shirley', 'neil|mccoy', 'ann|other'].map((k) => ({ key: k, kind: 'not_on_board' })) });
+  eq('today: called out / no-show left out, anyone else still said', M.dayResult(fake, v2, 'Thu', check, codes, null, true).items.map((i) => i.key), ['ann|other']);
+  eq('tomorrow: all said (the Roster button takes them off)', M.dayResult(fake, v2, 'Thu', check, codes, null, false).items.length, 3);
+}
+
 // ---- push lines ----
 eq('push lines', [
   { state: 'none' }, { state: 'waiting', by: 'Ana' }, { state: 'failed', why: 'route not found' },

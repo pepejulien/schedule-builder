@@ -54,11 +54,19 @@ export function boardList(view, day, codes, key) {
   return out;
 }
 
+// a day the board marks as missed: called out, no-show, sent home (the morning report's marks)
+export const AWAY_RE = /^\s*(Called out|No-show|Sent home)\b/i;
 // one day: the Hub's comparison. check = watchCortexCheck's {cortex, swaps, byhand}; compare = jajb.js cortexMismatches.
+// isToday (2026-12-04, Jose: "these people called off ... marked in the morning report"): today, Amazon keeps a driver
+// who called off on its roster - that is not a mismatch, so "Amazon has X; the board doesn't" is left out for them.
 // -> {checked, readAt, items} | null while Amazon's roster is still loading
-export function dayResult(compare, view, day, check, codes, key) {
+export function dayResult(compare, view, day, check, codes, key, isToday) {
   if (!check || check.cortex === undefined) return null;
-  return compare(boardList(view, day, codes, key), check, { toPortal: scheduleToPortal, ...(key ? { key } : {}) });
+  const res = compare(boardList(view, day, codes, key), check, { toPortal: scheduleToPortal, ...(key ? { key } : {}) });
+  if (!isToday || !res || !res.checked) return res;
+  const k = key || excuseKey;
+  const away = new Set(((view && view.drivers) || []).filter((x) => AWAY_RE.test(String((x.cells || {})[day] || ''))).map((x) => k(x.name)).filter(Boolean));
+  return away.size ? { ...res, items: res.items.filter((it) => !(it.kind === 'not_on_board' && away.has(it.key))) } : res;
 }
 
 // the push line under a warning

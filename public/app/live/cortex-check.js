@@ -40,7 +40,7 @@ export function cortexDays(view, today, st, key) {
     const s = st[d.date];
     if (!s) continue;
     let res = null;
-    try { res = dayResult(cortexMismatches, view, d.day, s.check, s.codes, key); } catch (e) { console.warn('cortex check', e); }
+    try { res = dayResult(cortexMismatches, view, d.day, s.check, s.codes, key, d.date === today); } catch (e) { console.warn('cortex check', e); }
     out.push({ day: d.day, date: d.date, label: d.date === today ? 'Today' : 'Tomorrow', res,
       pairs: res && res.checked ? tradePairs(res.items, key) : new Map() });
   }
