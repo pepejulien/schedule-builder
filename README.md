@@ -283,6 +283,9 @@ actually placed; a day the engine couldn't fully staff shows in red, e.g.
   port of the board's scoring. If the board changes how it computes tiers, the
   app will mis-tier — the tier step has a "enter tiers manually" fallback, and
   `/selftest.html` will start failing, which is your signal to re-port.
+  `tests/js_selftest.mjs` also runs the Hub's own `drivers/board.html` scoring on
+  the same sample drivers (when JAJB-Hub is on this PC) and fails on any tier/rate
+  difference. Last re-sync 2026-12-05: pending/reset CDF/DSB count 0; accidents count.
 - **Pyodide version** is a single constant (`PYODIDE_VERSION`) at the top of
   `public/app/worker/solver.worker.js`. If the runtime ever fails to load, bump
   it to the current release.

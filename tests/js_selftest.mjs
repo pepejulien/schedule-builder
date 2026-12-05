@@ -78,6 +78,62 @@ eq('rate -25.1 drops to Underperforming', tierAt(25.1), 'Underperforming');
 eq('rate -50 is Underperforming', tierAt(50), 'Underperforming');
 eq('rate -50.1 drops to Termination review', tierAt(50.1), 'Termination review');
 
+// 2026-12-05: a CDF / DSB the office hasn't reviewed (nc 'pending') or from before the Nov 3
+// reset (nc 'reset') counts 0, as on the Driver Dashboard; accidents feed rate (asev 'pending' = 0).
+{
+  const one = (events) => computeTiers({ ...db, drivers: [{ name: 'N', events, strikes: [], backing: [0, 0], exp: [[D, 15, 3000]] }] }, 30)[0];
+  const ev = (track, nc, extra = {}) => ({ track, d: D, mag: 1, ...(nc ? { nc } : {}), ...extra });
+  eq('clean driver is Top', one([]).tier, 'Top performer');
+  eq('counted DSB drops the tier', one([ev('dsb')]).tier, 'Solid');
+  eq('pending DSB counts 0', one([ev('dsb', 'pending')]).tier, 'Top performer');
+  eq('reset DSB counts 0', one([ev('dsb', 'reset')]).tier, 'Top performer');
+  eq('counted CDFs count', one([ev('cdf'), ev('cdf', null, { detail: 'BEHAVIORAL' })]).metrics.cdf, 2);
+  const pc = one([ev('cdf', 'pending', { detail: 'BEHAVIORAL' }), ev('cdf', 'reset')]);
+  eq('pending/reset CDF count 0', [pc.metrics.cdf, pc.metrics.cdfbeh, pc.tier], [0, 0, 'Top performer']);
+  eq('RTS nc (a number) still counts', one([ev('oodt', null, { mag: 50, nc: 3 })]).metrics.oodt, 50);
+  eq('major accident drops the tier', one([ev('accident', null, { asev: 'major' })]).tier, 'Fair');
+  eq('pending accident counts 0', one([ev('accident', null, { asev: 'pending' })]).tier, 'Top performer');
+}
+
+// Parity with the Driver Dashboard: when the Hub's board.html is on this PC, run its own
+// metrics() on the same data and check every tier and rate matches.
+{
+  const fs = await import('node:fs');
+  const p = 'C:/Claude Code/JAJB-Hub/firebase/public/drivers/board.html';
+  if (fs.existsSync(p)) {
+    const html = fs.readFileSync(p, 'utf8');
+    const grab = (re) => { const m = html.match(re); return m ? m[0] : ''; };
+    const src = [
+      grab(/var CW_COMP=\d+;/), grab(/var RW_MIN=\d+,RW_TIER=\d+;/),
+      grab(/function _rwSpan\(dr,endOff,win\)\{[\s\S]*?return ex\.length\?100000:win;\}/),
+      grab(/function _rwWin\(dr,w\)\{[^\n]*\}/), grab(/function expInWin\(dr,w\)\{[^\n]*\}/),
+      grab(/function rateFields\(dr,m,w\)\{[\s\S]*?return m;\}/),
+      grab(/function days\(iso\)\{[^\n]*\}/), grab(/function inWin\(iso,w\)\{[^\n]*\}/),
+      grab(/function metrics\(dr,w\)\{[\s\S]*?m\.tier=tier\(m\);return m;\}/),
+      grab(/function tier\(m\)\{if\(m\.ncns>=2[^\n]*\n \s*if\(!m\.enough\)[^\n]*\n[^\n]*\}/),
+    ];
+    ok('board.html scoring found', src.every(Boolean), src.map((s) => !!s).join(','));
+    if (src.every(Boolean)) {
+      const ev = (track, extra = {}) => ({ track, d: D, mag: 1, ...extra });
+      const sample = { ...db, pen: { ...db.pen, accident_major: 6, accident_minor: 2 }, drivers: [...db.drivers,
+        { name: 'Mixed', strikes: [], backing: [0, 0], exp: [[D, 12, 2500], ['2026-06-01', 8, 1500]],
+          events: [ev('dsb', { nc: 'pending' }), ev('dsb', { nc: 'reset', mag: 2 }), ev('dsb'), ev('cdf', { nc: 'reset' }),
+            ev('cdf', { detail: 'BEHAVIORAL' }), ev('cdf', { nc: 'pending' }), ev('accident', { asev: 'minor' }),
+            ev('accident', { asev: 'pending' }), ev('oodt', { mag: 20, nc: 2, bd: { 'OUT OF DRIVING TIME': 4 } }),
+            ev('rescue', { mag: 30 }), ev('stuck', { detail: 'at-fault' })] },
+        { name: 'Pending only', strikes: [], backing: [0, 0], exp: [[D, 15, 3000]],
+          events: [ev('dsb', { nc: 'pending' }), ev('cdf', { nc: 'reset' }), ev('cdf', { nc: 'pending' })] }] };
+      // eslint-disable-next-line no-new-func
+      const board = new Function('ASOF', 'PEN', 'MPR', `${src.join('\n')}\nreturn (dr) => metrics(dr, 30);`)(
+        new Date(sample.asof + 'T00:00:00'), sample.pen, sample.meritPerRescue);
+      for (const t of computeTiers(sample, 30)) {
+        const m = board(sample.drivers.find((x) => x.name === t.name));
+        eq(`same as the Dashboard: ${t.name}`, [t.tier, t.rateScore, t.metrics.cdf, t.metrics.dsb], [m.tier, m.rateScore, m.cdf, m.dsb]);
+      }
+    }
+  }
+}
+
 // config-assemble
 eq('deriveGroup Top', deriveGroup('Top performer', 15), { kind: 'most' });
 eq('deriveGroup Fair', deriveGroup('Fair', 15), { kind: 'free' });

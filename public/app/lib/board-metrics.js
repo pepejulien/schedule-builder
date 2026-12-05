@@ -7,6 +7,9 @@
 // 2nd tier() definition, which wins): ncns>=2 || high>=2 || strikes>=3 ->
 // Termination review; routes<1 -> Unrated; else by rateScore against the
 // cutoffs below — re-synced from the board 2026-08-14: -3.5 / -10 / -25 / -50.
+// Re-synced from the board 2026-12-05: a CDF / DSB with nc 'pending' (waiting for
+// its review) or 'reset' (wiped by the Nov 3 reset) counts 0 (board since
+// 2026-11-03), and accidents (asev minor/major; 'pending' counts 0) feed rate.
 //
 // These cutoffs are the one part of the port that has silently drifted before
 // (the board tightened them and the builder kept the old -5/-15/-35/-60), so
@@ -52,7 +55,7 @@ function rateFields(dr, m, w, inWin) {
   m.pkgs = Math.round(e[1]);
   let dsb = 0;
   (dr.events || []).forEach((ev) => {
-    if (ev.track === 'dsb' && inWin(ev.d, w)) dsb += (ev.mag || 1);
+    if (ev.track === 'dsb' && ev.nc !== 'pending' && ev.nc !== 'reset' && inWin(ev.d, w)) dsb += (ev.mag || 1);
   });
   m.dsb = dsb;
   // Delivery completion counts 2x (Driver Board CW_COMP, Jose 2026-11-18): OODT + uncoded RTS packages
@@ -62,7 +65,7 @@ function rateFields(dr, m, w, inWin) {
   (dr.events || []).forEach((ev) => {
     if (ev.track === 'oodt' && inWin(ev.d, w)) { const b = ev.bd || {}; osub += (b['OUT OF DRIVING TIME'] || 0) + (b['NO RTS CODE SELECTED'] || 0); }
   });
-  const sp = 1.5 * m.low + 4 * m.high + 1.5 * m.stuck + m.oodt / 25 + (CW_COMP - 1) * osub / 25 + CW_COMP * (m.rescpk || 0) / 25;
+  const sp = 1.5 * m.low + 4 * m.high + 1.5 * m.stuck + 2 * (m.accMin || 0) + 4 * (m.accMaj || 0) + m.oodt / 25 + (CW_COMP - 1) * osub / 25 + CW_COMP * (m.rescpk || 0) / 25;
   const vp = 3 * m.cdf + 15 * dsb;
   m.rateScore = -(Math.round((sp / (m.routes + KR) * 100 + vp / (m.pkgs + KP) * 1000) * 10) / 10);
   m.enough = m.routes >= 1;
@@ -83,7 +86,7 @@ function tier(m) {
 
 function metrics(dr, w, PEN, MPR, inWin) {
   w = rwWin(dr, w, inWin);
-  const m = { low: 0, high: 0, ncns: 0, callout: 0, oodt: 0, cdf: 0, cdfbeh: 0, rg: 0, resc: 0, rescpk: 0, stuck: 0 };
+  const m = { low: 0, high: 0, ncns: 0, callout: 0, oodt: 0, cdf: 0, cdfbeh: 0, rg: 0, resc: 0, rescpk: 0, stuck: 0, acc: 0, accMaj: 0, accMin: 0 };
   (dr.events || []).forEach((e) => {
     if (!inWin(e.d, w)) return;
     if (e.track === 'safety') m.low++;
@@ -91,17 +94,19 @@ function metrics(dr, w, PEN, MPR, inWin) {
     else if (e.track === 'ncns') m.ncns++;
     else if (e.track === 'callout') m.callout++;
     else if (e.track === 'oodt') { if (!(e.detail || '').includes('not-at-fault')) m.oodt += e.mag; }
-    else if (e.track === 'cdf') { m.cdf++; if ((e.detail || '').includes('BEHAVIORAL')) m.cdfbeh++; }
+    else if (e.track === 'cdf') { if (e.nc !== 'pending' && e.nc !== 'reset') { m.cdf++; if ((e.detail || '').includes('BEHAVIORAL')) m.cdfbeh++; } }
     else if (e.track === 'rescue_given') m.rg++;
     else if (e.track === 'rescue') { m.resc++; m.rescpk += (e.mag || 0); }
     else if (e.track === 'stuck' && (e.detail || '').includes('at-fault') && !(e.detail || '').includes('not-at-fault')) m.stuck++;
+    else if (e.track === 'accident' && e.asev && e.asev !== 'pending') { m.acc++; if (e.asev === 'major') m.accMaj++; else m.accMin++; }
   });
   m.strikes = (dr.strikes || []).filter((d) => inWin(d, w)).length;
   m.backing = dr.backing ? dr.backing[0] : null;
   m.backingSev = (dr.backing && dr.backing[1]) || 0;
   m.conduct = -Math.round((PEN.lowsev * m.low + PEN.highsev * m.high + PEN.ncns * m.ncns
     + PEN.callout * m.callout + PEN.cdf * m.cdf + PEN.strike * m.strikes
-    + PEN.stuck * m.stuck + (PEN.dsb || 0) * (m.dsb || 0)) * 10) / 10;
+    + PEN.stuck * m.stuck + (PEN.dsb || 0) * (m.dsb || 0)
+    + (PEN.accident_major || 0) * m.accMaj + (PEN.accident_minor || 0) * m.accMin) * 10) / 10;
   m.merit = m.rg * MPR;
   rateFields(dr, m, w, inWin);
   m.tier = tier(m);
