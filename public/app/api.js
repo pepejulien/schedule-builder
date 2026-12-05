@@ -598,3 +598,6 @@ export const cortexMismatches = (board, check, opts) => window.JAJB.cortexMismat
 export const canPushCortex = () => canCortexCheck() && !agentTab() && typeof window.JAJB.sendCortexSwap === 'function'
   && typeof window.JAJB.has === 'function' && (window.JAJB.has('assigner') || window.JAJB.has('fleet'));
 export const pushCortex = (day, moves) => noAgent('sendCortexSwap') || window.JAJB.sendCortexSwap(day, moves);
+// "Read Amazon again" on a warning (2026-12-04): the Week plan's read job (roster_runs, Jose's PC) for that day
+export const readCortexAgain = (day) => noAgent('sendRosterRun') || (typeof window.JAJB.sendRosterRun === 'function'
+  ? window.JAJB.sendRosterRun(day, 'read', []) : Promise.reject(new Error("this Hub can't ask for a read yet")));

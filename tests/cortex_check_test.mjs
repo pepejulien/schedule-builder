@@ -128,6 +128,20 @@ ok('alias key: none without the roster', M.aliasKey(null) === null);
   eq('tomorrow: all said (the Roster button takes them off)', M.dayResult(fake, v2, 'Thu', check, codes, null, false).items.length, 3);
 }
 
+// ---- Dismiss: hidden in this browser while the warning says the same thing (2026-12-04) ----
+{
+  const mem = {};
+  globalThis.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } };
+  const it = { key: 'neil|mccloy', says: 'Amazon has Neil at 11:05 AM portal; the board does not have them on the road.' };
+  ok('not dismissed yet', !M.isDismissed('2026-12-04', it));
+  M.dismiss('2026-12-04', it, '2026-12-04');
+  ok('dismissed', M.isDismissed('2026-12-04', it));
+  ok('a new difference shows again', !M.isDismissed('2026-12-04', { ...it, says: 'something else' }));
+  ok('another day is its own', !M.isDismissed('2026-12-05', it));
+  M.dismiss('2026-12-05', it, '2026-12-05');
+  ok('old days are dropped', !M.isDismissed('2026-12-04', it));
+}
+
 // ---- push lines ----
 eq('push lines', [
   { state: 'none' }, { state: 'waiting', by: 'Ana' }, { state: 'failed', why: 'route not found' },

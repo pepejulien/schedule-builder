@@ -15,9 +15,9 @@ import { setState, setWizard, toast } from '../store.js';
 import { Banner, Spinner, Icon, download } from '../ui.js';
 import { liveRequest, warmup } from '../solver-client.js';
 import { canLive, liveWeeks, liveWeek, watchLiveWeek, watchLiveLog, watchActualHours, watchLiveNotes, saveLiveNote, watchLiveConfirms, saveLiveConfirm, watchLiveAttendance, watchLiveLate, saveLiveLate,
-  watchLiveSummary, canWatchSummary, canOffers, canTrades, activeListOnce, watchLocks, myUid, storeGet, canPushCortex, pushCortex } from '../api.js';
+  watchLiveSummary, canWatchSummary, canOffers, canTrades, activeListOnce, watchLocks, myUid, storeGet, canPushCortex, pushCortex, readCortexAgain } from '../api.js';
 import { useCortexWatch, cortexDays, CortexCard, CortexWarn, warnId } from './cortex-check.js';
-import { aliasKey, cortexDates, pushAsk } from './cortex-check-model.js';
+import { aliasKey, cortexDates, pushAsk, dismiss as cxDismissOne } from './cortex-check-model.js';
 import { notOnWeek } from '../lib/add-to-week.js';
 import { lockOf, lockTip } from '../lib/locks.js';
 import { loadLeftHide, saveLeftHide, leftKeys, newLeftKeys } from './left-hide.js';
@@ -1447,6 +1447,15 @@ function Board() {
   }
 
   // "Push to Amazon" (card #4010): only after a tap and a yes; the same queue + job as the Operations page's Change in Cortex
+  // a warning's way out (2026-12-04): read Amazon again, or let it go
+  const [, setCxTick] = useState(0);
+  async function cxReadAgain(date) {
+    setCxSending(true);
+    try { await readCortexAgain(date); toast("Reading Amazon's roster again — about a minute; the warnings update by themselves."); }
+    catch (e) { toast('Not sent: ' + (e.message || e), 'err'); }
+    finally { setCxSending(false); }
+  }
+  function cxDismiss(date, item) { cxDismissOne(date, item, today); setCxTick((n) => n + 1); }
   async function pushToAmazon(date, moves) {
     if (!window.confirm(pushAsk(moves))) return;
     setCxSending(true);
@@ -1662,7 +1671,7 @@ function Board() {
   const cxRow = new Map(cxDays.flatMap((d) => (d.res && d.res.checked ? d.res.items : [])
     .filter((it) => it.kind !== 'not_on_board').map((it) => [warnId(d.date, it.name), [d, it]])));
   const cxWarn = (name, date) => { const w = cxRow.get(warnId(date, name)); return w ? html`<${CortexWarn} d=${w[0]} item=${w[1]}
-    canPush=${cxCan} sending=${cxSending} onPush=${pushToAmazon} />` : ''; };
+    canPush=${cxCan} sending=${cxSending} onPush=${pushToAmazon} onRead=${cxReadAgain} onDismiss=${cxDismiss} />` : ''; };
   // the count's tap: the first warning (on a phone's Day view, its day first)
   const cxJump = () => {
     const first = cxDays.find((d) => d.res && d.res.checked && d.res.items.length);
@@ -1679,7 +1688,7 @@ function Board() {
   return html`<div>
     ${eng.status === 'error' ? html`<${Banner} kind="err">The rules engine didn't load: ${eng.error}
       <div><button class="small" onClick=${() => openWeek(sel)}>Try again</button></div><//>` : ''}
-    <${CortexCard} days=${cxDays} canPush=${cxCan} sending=${cxSending} onPush=${pushToAmazon} onJump=${cxJump} />
+    <${CortexCard} days=${cxDays} canPush=${cxCan} sending=${cxSending} onPush=${pushToAmazon} onJump=${cxJump} onRead=${cxReadAgain} onDismiss=${cxDismiss} />
     <${AlertCards} week=${sel} missing=${missingDays(data.summary, actList, confirms, today)}
       rows=${rtMismatches(view, actList, today)} onOpen=${(c) => { setPop(null); setCell(c); }}
       loaded=${'cur' in actDocs && 'prev' in actDocs} />

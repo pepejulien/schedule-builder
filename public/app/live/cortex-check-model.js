@@ -69,6 +69,17 @@ export function dayResult(compare, view, day, check, codes, key, isToday) {
   return away.size ? { ...res, items: res.items.filter((it) => !(it.kind === 'not_on_board' && away.has(it.key))) } : res;
 }
 
+/* Dismiss (2026-12-04, Jose: "a warning that doesn't give me a resolution"): a warning someone looked at and let go is
+   hidden in this browser - for that day, while it says the same thing (a new difference shows again). */
+const LS_DISMISS = 'cx_dismiss_v1';
+function dismissLoad() { try { const d = JSON.parse(localStorage.getItem(LS_DISMISS) || '{}'); return d && typeof d === 'object' ? d : {}; } catch (e) { return {}; } }
+export const isDismissed = (date, item) => (dismissLoad()[date] || {})[item.key] === item.says;
+export function dismiss(date, item, today) {
+  const d = dismissLoad();
+  d[date] = { ...(d[date] || {}), [item.key]: item.says };
+  for (const k of Object.keys(d)) if (today && k < today) delete d[k];
+  try { localStorage.setItem(LS_DISMISS, JSON.stringify(d)); } catch (e) { /* private window: nothing kept */ }
+}
 // the push line under a warning
 export function pushLine(p) {
   const s = (p && p.state) || 'none';
