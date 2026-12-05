@@ -382,7 +382,7 @@ export function DayMenu({ d, info, r, busy, onClose, act }) {
   const why = (d.unav_why || {})[day];
 
   return html`<div class="edit-overlay" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div class="edit-modal card daymodal" role="dialog" aria-label=${`${d.name}, ${longDate(info.date)}`}>
+    <div class="edit-modal card daymodal" role="dialog" aria-label=${`${d.name}, ${longDate(info.date)}`} data-day=${info.date} data-driver=${d.name}>
       <div class="dm-head">
         <div class="dm-who"><div class="dm-name">${d.name}</div><div class="dm-date">${longDate(info.date)}</div></div>
         <div class="dm-now">${c.kind === 'empty' ? html`<span class="muted">Not scheduled</span>` : html`<${Block} v=${v} why=${why} />`}</div>

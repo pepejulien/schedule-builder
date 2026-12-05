@@ -11,6 +11,7 @@
 //                schedule_live_proposals id): drawn from the proposal doc; Apply re-checks it on the current board and
 //                makes it with the Live board's own edit + save (the proposal turns applied in that same save). Compass
 //                never changes the Live board itself.
+// Every question (ask, side chat, question form, plan) carries `screen`: what the person has on screen (lib/screen.js).
 // Firebase only (window.JAJB with agentCall). Shown to the owner, or logins with the Schedule Builder + apps.compass.
 import { getState, setState, toast } from './store.js';
 import { canDrafts, saveTimeoff, liveWeeks, canLive, liveWeek } from './api.js';
@@ -20,6 +21,10 @@ import { editRequest } from './solver-client.js';
 import { loadEngine, saveWeek, logLines } from './live/live-model.js';
 import { propSentence, propSides, propPlan, propRules } from './live/proposal-model.js';
 import { loadDriverIds } from './lib/driver-identity.js';
+import { readScreen } from './lib/screen.js';
+
+// what's on screen right now (lib/screen.js): the page, week, day, driver, filters, an open pop-up, and its text
+export const screenOf = () => readScreen(document, getState());
 
 // ---- live-change cards ----
 // The engine slot an Apply works in: its own, so the week open on the Live board is never swapped under it.
@@ -193,7 +198,9 @@ export function mountCompass() {
     fixExample: 'e.g. Kristi was still in class Monday — check the trainees\' class days before giving a training day',
     routineExample: '“every Thursday at 3 PM, tell me where next week stands”',
     homeUrl: '/', homeLabel: 'Hub',
-    call: (op, data) => J.agentCall('compass', op, data),
+    // 🖥 (2026-12-04, HQ #2239) what the person has on screen goes with every question, so Compass reads the page too
+    call: (op, data) => J.agentCall('compass', op, ['ask', 'side', 'answer_questions', 'plan', 'plan_revise'].includes(op)
+      ? { ...(data || {}), screen: screenOf() } : data),
     allowed: allowedCompass,
     me: () => ((J.me && J.me()) || {}).name || '',
     owner: () => !!J.isOwner(),

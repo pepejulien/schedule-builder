@@ -417,7 +417,7 @@ function CellMenu({ d, day, info, mark, busy, onClose, act, opt, fills, view, ri
   const duty = (k, extra) => act('duty', { name: d.name, day, kind: k, st: duties[k], ...extra });
 
   return html`<div class="edit-overlay" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div class="edit-modal card daymodal" role="dialog" aria-label=${`${d.name}, ${date}`}>
+    <div class="edit-modal card daymodal" role="dialog" aria-label=${`${d.name}, ${date}`} data-day=${info.date} data-driver=${d.name}>
       <div class="dm-head">
         <div class="dm-who">
           <div class="dm-name">${d.name}</div>

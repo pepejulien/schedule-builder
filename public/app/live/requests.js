@@ -331,7 +331,7 @@ function CalendarCard({ grid, views, today, sel, onPick, onMonth, onToday, loadi
       ${grid.cells.map((c) => {
         const v = views[c.date] || { chips: [] };
         const more = v.chips.length - MAX_CHIPS;
-        return html`<button key=${c.date} role="gridcell" aria-selected=${c.date === sel}
+        return html`<button key=${c.date} role="gridcell" aria-selected=${c.date === sel} data-date=${c.date}
           class=${'rq-cell' + (c.inMonth ? '' : ' out') + (c.date === today ? ' today' : '') + (c.date === sel ? ' sel' : '') + (v.blocked ? ' blocked' : '')}
           aria-label=${`${longDate(c.date)}${v.chips.length ? ': ' + v.chips.map((x) => x.long || x.text).join(', ') : ''}`}
           onClick=${() => onPick(c.date)}>

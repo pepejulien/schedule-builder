@@ -173,7 +173,7 @@ function DayMenu({ week, m, canEdit, prefs, onPrefs, onClose, lock, canLock, tra
   const head = html`<div class="fw-menu-head"><b>${name}</b> <span class="muted">${dayTxt}</span>
     <button class="dm-x fw-x" aria-label="Close" onClick=${onClose}>×</button></div>`;
   if (locking) {
-    return html`<div class="fw-menu" role="dialog" aria-label=${`${name}, ${dayTxt}`} style=${m.style}>${head}
+    return html`<div class="fw-menu" role="dialog" aria-label=${`${name}, ${dayTxt}`} data-day=${date} data-driver=${name} style=${m.style}>${head}
       <${LockForm} week=${week} name=${name} date=${date} dayTxt=${dayTxt} trainers=${trainers} src=${src}
         onDone=${onClose} onCancel=${() => setLocking(false)} /></div>`;
   }
@@ -181,7 +181,7 @@ function DayMenu({ week, m, canEdit, prefs, onPrefs, onClose, lock, canLock, tra
   const unlock = () => go(() => clearLock(week, lock.filedAs || lock.driverKey, date), `${first} unlocked on ${dayTxt}`);
   const lockClash = lock ? clashes(name, date, lock.training ? lock.trainer : '', src) : [];
 
-  return html`<div class="fw-menu" role="dialog" aria-label=${`${name}, ${dayTxt}`} style=${m.style}>
+  return html`<div class="fw-menu" role="dialog" aria-label=${`${name}, ${dayTxt}`} data-day=${date} data-driver=${name} style=${m.style}>
     ${head}
     ${lock ? html`<div class="fw-menu-info lk-info">
       <div><b>🔒 ${lockLine(lock)}</b>

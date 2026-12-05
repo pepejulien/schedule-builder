@@ -28,7 +28,7 @@ export function firstDay(view, today) {
 // dot (optional): date -> the pill's VET / VTO dot
 export function DayPills({ view, day, today, onPick, dot }) {
   return html`<div class="lvd-pills" role="tablist" aria-label="Day">
-    ${view.days.map((x) => html`<button role="tab" aria-selected=${x.day === day}
+    ${view.days.map((x) => html`<button role="tab" aria-selected=${x.day === day} data-date=${x.date}
       class=${'lvd-pill' + (x.day === day ? ' on' : '') + (x.date === today ? ' today' : '') + (x.open ? '' : ' closed')}
       onClick=${() => onPick(x.day)}>
       <b>${x.day}${dot ? dot(x.date) : ''}</b><span>${shortDate(x.date)}</span>
