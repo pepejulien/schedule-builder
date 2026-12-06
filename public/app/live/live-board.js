@@ -25,6 +25,7 @@ import { driverIds, renameLocks } from '../lib/driver-identity.js';
 import { certIndex, canDrive, certLabel } from '../lib/van-certs.js';
 import { inactiveIndex, leftTip, openLeftShift } from '../lib/inactive.js';
 import { AlertCards } from './alert-cards.js';
+import { answerNote, dispatchNote } from './answer-note.js';
 import { routeDays, backupDays, rtMismatches, rtBackupShown } from './limits.js';
 import { HoursCheck } from './hours-check.js';
 import { driverCsv } from '../lib/driver-csv.js';
@@ -1146,10 +1147,10 @@ function Board() {
     const s = data.summary;
     const want = [
       ...att.filter((r) => r.origin === 'dispatch').map((r) => ({ id: r.id, date: r.date, name: r.name,
-        kind: r.kind === 'ncns' ? 'noshow' : 'callout', note: 'from the dispatch report' + (r.by ? ' (' + r.by + ')' : '') })),
+        kind: r.kind === 'ncns' ? 'noshow' : 'callout', note: dispatchNote(r.kind, r.by) })),
       ...Object.values(confirms).filter((c) => c.answer === 'callout' || c.answer === 'noshow').map((c) => ({
         id: `confirm|${c.day}|${c.name}`, date: c.day, name: c.name, kind: c.answer,
-        note: (c.excused ? 'excused - ' : '') + 'answered "what happened?"' + (c.by ? ' (' + c.by + ')' : '') })),
+        note: answerNote(c.answer, c.by, !!c.excused) })),
     ];
     for (const r of want) {
       if (autoTried.current.has(r.id)) continue;
