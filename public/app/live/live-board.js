@@ -26,7 +26,7 @@ import { certIndex, canDrive, certLabel } from '../lib/van-certs.js';
 import { inactiveIndex, leftTip, openLeftShift } from '../lib/inactive.js';
 import { AlertCards } from './alert-cards.js';
 import { answerNote, dispatchNote } from './answer-note.js';
-import { routeDays, backupDays, rtMismatches, rtBackupShown } from './limits.js';
+import { routeDays, backupDays, rtMismatches, rtBackupShown, max7IfSent, liveRisks } from './limits.js';
 import { HoursCheck } from './hours-check.js';
 import { driverCsv } from '../lib/driver-csv.js';
 import { parseISODate, weekLabel } from '../lib/weeks.js';
@@ -35,8 +35,8 @@ import {
 } from '../steps/step9-build.js';
 import {
   loadEngine, saveWeek, logLines, summaryFromReport, sundayOf, todayISO, cellInfo,
-  WAVE_COLORS, SHIFT_COLORS, ACT_LOADED, actualSig, prevISO, overRisk, runRisk, riskCardHtml, roomOn, clockOutBy, missingDays, workedSig, actualList,
-  notePrevSummary, prevTailRev, withRouteTracker, openTodayRisk, doneDates, HARD_RUN,
+  WAVE_COLORS, SHIFT_COLORS, ACT_LOADED, actualSig, prevISO, riskCardHtml, roomOn, clockOutBy, missingDays, workedSig, actualList,
+  notePrevSummary, prevTailRev, doneDates, HARD_RUN,
 } from './live-model.js';
 import { parseISODate as pd, toISODate, addDays } from '../lib/weeks.js';
 import { FutureWeek } from './future-week.js';
@@ -110,22 +110,7 @@ function last7(dayHours, endISO) {
   for (let k = 0; k < 7; k++) t += Number((dayHours || {})[toISODate(addDays(pd(endISO), -k))] || 0);
   return Math.round(t * 100) / 100;
 }
-// "If sent out" (Jose 2026-10-07): Hours in 7 days (was "Max 7d") counts a backup day as 2h, so it can't say what
-// happens if a backup gets a route. This is the same number with every backup day still ahead
-// (not worked yet) counted as a full route. null = no such backup days.
-function max7IfSent(d, days, today, lim) {
-  const dh = { ...(d.day_hours || {}) }, act = new Set(d.act_dates || []), full = lim.primary_hours || 10;
-  const bk = days.filter((x) => x.date >= today && !act.has(x.date) && cellInfo((d.cells || {})[x.day]).kind === 'bk');
-  if (!bk.length) return null;
-  for (const x of bk) dh[x.date] = full;
-  let best = 0;
-  for (const x of days) {
-    let t = 0;
-    for (let k = 0; k < 7; k++) t += Number(dh[toISODate(addDays(pd(x.date), -k))] || 0);
-    best = Math.max(best, t);
-  }
-  return Math.round(best * 100) / 100;
-}
+// max7IfSent ("if sent out": every backup day ahead as a full route) lives in limits.js (2026-12-06)
 
 // Weeks not built yet (2026-10-09): this week's Sunday through 12 weeks ahead, the published ones
 // left out — {week, future: true, label}, newest first. Only their days off show (future-week.js);
@@ -1530,7 +1515,9 @@ function Board() {
   const bkFor = (name, iso) => { const r = rtBackupShown(iso, today) ? bkOf(drvOf.get(name) || name) : null; return r && iso in r ? r[iso] : undefined; };
   // the hours checks see every Route Tracker driver (2026-10-10): not on the schedule = a stand-in
   // row; a route today with no clock-out yet = still ahead. Display only: the engine never sees these.
-  const viewRT = withRouteTracker(view, actList, today);
+  // ... and their risks (the shaking days + hover card): limits.js liveRisks, the one copy Route
+  // Tracker's Clock out view uses too (2026-12-06)
+  const { viewRT, risks } = liveRisks(view, actList, today, nowMs);
   const byName = Object.fromEntries(view.drivers.map((x) => [x.name, x]));
   const markOf = (name, day) => (view.marks || []).find((x) => x.name === name && x.day === day);
   // search + sort: by tier (Top/Solid first, as the builder groups them) or A-Z
@@ -1608,25 +1595,11 @@ function Board() {
   // and the days that would make 6 worked days in 7 (a safeguard: the rules lock that)
   // ... for every Route Tracker driver too (viewRT: stand-ins + today's open route, 2026-10-10)
   const riskBy = Object.fromEntries(viewRT.drivers.map((x) => [x.name, x]));
-  // Jose 2026-11-27: a 6th day in 7 alone no longer shakes. It shakes only when that driver's
-  // POTENTIAL hours go over the 7-day max: the real hours of days already worked (backup days that
-  // stayed backups, call-outs = 0) plus every backup day still ahead counted as a full route - the
-  // same "if sent out" number the Hours in 7 days column shows.
-  // Jose 2026-11-28: the line is 56h (a warning margin under the 60h hard limit)
+  // risks (built above by liveRisks): a 6th day in 7 shakes only past the shake line (56h, Jose
+  // 2026-11-27/28) of "if sent out" hours - the legend below says so
   const shakeH7 = lim.shake_7day_hours || 56;
-  const potential7 = (x) => { const ifs = max7IfSent(x, view.days, today, lim); return ifs != null ? ifs : Number(x.max7 ?? 0); };
   // a lock filed under a renamed driver's old name shows on their row (#1714, read-only)
   const locksNow = renameLocks(locks, idsOf);
-  const risks = Object.fromEntries(viewRT.drivers.map((x) => {
-    const hours = overRisk(x, view.days, today, lim);
-    const run0 = runRisk(x, view.days, today, lim);
-    const run = run0 && potential7(x) > shakeH7 + 0.005 ? run0 : null;
-    if (hours) hours.backupH = lim.backup_hours || 2;
-    // out today with room under the max day: the "Today:" RTS line even when no limit breaks (2026-10-10)
-    const now = openTodayRisk(x, view.days, today, lim, nowMs);
-    return [x.name, hours || run || now ? { hours, run, hot: [...new Set([...(hours ? hours.hot : []), ...(run ? run.hot : [])])],
-      now } : null];
-  }));
   const showPop = (e, name, iso) => {
     const b = e.currentTarget.getBoundingClientRect();
     setPop({ name, iso, left: Math.max(8, Math.min(b.left, window.innerWidth - 392)), top: b.bottom + 6,

@@ -709,3 +709,52 @@ export function withConfirmed(list, missing, lim = {}) {
   for (const a of out) for (const iso of a.open || []) a.days[iso] = Math.max(full, Number(a.days[iso]) || 0);
   return out;
 }
+
+// live-model.js cellInfo(v).kind === 'bk': a backup (with or without a wave time) - not a mark,
+// meeting or training. Inline here: this file only imports ../lib/weeks.js.
+const isBkCell = (v) => {
+  const s = String(v || '');
+  return !!s && !/^(Called out|No-show|Day off)$/.test(s) && !/meeting/i.test(s) && !/TRAIN (helper|drives)/.test(s) && /Backup/.test(s);
+};
+// "If sent out" (Jose 2026-10-07): Hours in 7 days (was "Max 7d") counts a backup day as 2h, so it can't say what
+// happens if a backup gets a route. This is the same number with every backup day still ahead
+// (not worked yet) counted as a full route. null = no such backup days.
+export function max7IfSent(d, days, today, lim) {
+  const dh = { ...(d.day_hours || {}) }, act = new Set(d.act_dates || []), full = lim.primary_hours || 10;
+  const bk = days.filter((x) => x.date >= today && !act.has(x.date) && isBkCell((d.cells || {})[x.day]));
+  if (!bk.length) return null;
+  for (const x of bk) dh[x.date] = full;
+  let best = 0;
+  for (const x of days) {
+    let t = 0;
+    for (let k = 0; k < 7; k++) t += Number(dh[toISODate(addDays(parseISODate(x.date), -k))] || 0);
+    best = Math.max(best, t);
+  }
+  return Math.round(best * 100) / 100;
+}
+
+// The Live board's risks, one copy for the board and Route Tracker's Clock out view (2026-12-06):
+// viewRT = the week with every Route Tracker driver (live-model.js withRouteTracker), risks = name ->
+// {hours: overRisk, run: runRisk, hot: the days that shake, now: openTodayRisk} or null.
+// Jose 2026-11-27: a 6th day in 7 alone no longer shakes. It shakes only when that driver's
+// POTENTIAL hours go over the 7-day max: the real hours of days already worked (backup days that
+// stayed backups, call-outs = 0) plus every backup day still ahead counted as a full route - the
+// same "if sent out" number the Hours in 7 days column shows.
+// Jose 2026-11-28: the line is 56h (a warning margin under the 60h hard limit)
+export function liveRisks(view, actList, today, nowMs = Date.now()) {
+  const lim = view.limits || {};
+  const viewRT = withOpenDays(addUnscheduled(view, actList, today), actList);
+  const shakeH7 = lim.shake_7day_hours || 56;
+  const potential7 = (x) => { const ifs = max7IfSent(x, view.days, today, lim); return ifs != null ? ifs : Number(x.max7 ?? 0); };
+  const risks = Object.fromEntries(viewRT.drivers.map((x) => {
+    const hours = overRisk(x, view.days, today, lim);
+    const run0 = runRisk(x, view.days, today, lim);
+    const run = run0 && potential7(x) > shakeH7 + 0.005 ? run0 : null;
+    if (hours) hours.backupH = lim.backup_hours || 2;
+    // out today with room under the max day: the "Today:" RTS line even when no limit breaks (2026-10-10)
+    const now = openTodayRisk(x, view.days, today, lim, nowMs);
+    return [x.name, hours || run || now ? { hours, run, hot: [...new Set([...(hours ? hours.hot : []), ...(run ? run.hot : [])])],
+      now } : null];
+  }));
+  return { viewRT, risks };
+}
