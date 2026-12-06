@@ -862,6 +862,7 @@ function Board() {
   const [lates, setLates] = useState({});           // late arrivals: {"<ISO day>|<name>": {time, by, at}}
   const [locks, setLocks] = useState({});           // locked days (2026-11-20): read-only once the week is published
   const autoTried = useRef(new Set());              // dispatch's records already marked (or tried) here
+  const confirmsFresh = useRef(false);              // the answers came from the server, not the Hub's cache (#4413)
   // re-checked once a minute (2026-10-10): today's RTS lines (the 12-hour day's shows an hour before)
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNowMs(Date.now()), 60000); return () => clearInterval(t); }, []);
@@ -1076,7 +1077,7 @@ function Board() {
     engGen.current++; engJson.current = null; smLive.current = null; pendingSync.current = false; toasted.current = 0;
     clearTimeout(lateT.current);
     // a week not built yet: no week to read, no engine, no watches (future-week.js has its own)
-    if (isFuture(sel)) { setNotes({}); setConfirms({}); setActDocs({}); setAtt([]); setLates({}); setLocks({}); return undefined; }
+    if (isFuture(sel)) { setNotes({}); confirmsFresh.current = false; setConfirms({}); setActDocs({}); setAtt([]); setLates({}); setLocks({}); return undefined; }
     openWeek(sel);
     const un1 = watchLiveWeek(sel, (m) => { R.current.metaLive = m; setMetaLive(m); });
     // another dispatcher's save: its summary goes on the grid the moment it lands
@@ -1095,13 +1096,15 @@ function Board() {
       if (seen && seen.prevRev !== prevTailRev(pw)) needSync(sel);
     });
     const un2 = watchLiveLog(sel, (l) => setLog(l));
-    setNotes({}); setConfirms({}); setActDocs({}); setAtt([]); setLates({}); setLocks({});
+    setNotes({}); confirmsFresh.current = false; setConfirms({}); setActDocs({}); setAtt([]); setLates({}); setLocks({});
     const unAtt = watchLiveAttendance(sel, (l) => setAtt(l || []));
     const unLate = watchLiveLate(sel, (l) => setLates(l || {}));
     const unNotes = watchLiveNotes(sel, (n) => setNotes(n || {}));
     const unLocks = watchLocks(sel, (l) => setLocks(l || {}));
     const engOk = () => saving.current || ['ready', 'loading'].includes(R.current.eng.status);
-    const unConf = watchLiveConfirms(sel, (c) => {
+    const unConf = watchLiveConfirms(sel, (c, info) => {
+      // an old saved copy (the Hub's cache) may still hold an answer deleted since: no marks from it (#4413)
+      confirmsFresh.current = !(info && info.fromCache);
       setConfirms(c || {});
       // a "they worked" answer changed: reload so the hours count it
       const seen = ACT_LOADED[sel];
@@ -1133,9 +1136,10 @@ function Board() {
     const want = [
       ...att.filter((r) => r.origin === 'dispatch').map((r) => ({ id: r.id, date: r.date, name: r.name,
         kind: r.kind === 'ncns' ? 'noshow' : 'callout', note: dispatchNote(r.kind, r.by) })),
-      ...Object.values(confirms).filter((c) => c.answer === 'callout' || c.answer === 'noshow').map((c) => ({
+      // answers only once the server has them: a cached copy could re-mark a deleted call-off (#4413)
+      ...(confirmsFresh.current ? Object.values(confirms).filter((c) => c.answer === 'callout' || c.answer === 'noshow').map((c) => ({
         id: `confirm|${c.day}|${c.name}`, date: c.day, name: c.name, kind: c.answer,
-        note: answerNote(c.answer, c.by, !!c.excused) })),
+        note: answerNote(c.answer, c.by, !!c.excused) })) : []),
     ];
     for (const r of want) {
       if (autoTried.current.has(r.id)) continue;
