@@ -1,7 +1,7 @@
 // limits.js max7IfSent + liveRisks (2026-12-06): the Live board's risks in one copy, shared with
 // Route Tracker's Clock out view. liveRisks = what live-board.js Board built itself before.
 //   node tests/live_risks_test.mjs
-import { max7IfSent, liveRisks, overRisk, runRisk, openTodayRisk, addUnscheduled, withOpenDays } from '../public/app/live/limits.js';
+import { max7IfSent, worst7IfSent, liveRisks, overRisk, runRisk, openTodayRisk, addUnscheduled, withOpenDays } from '../public/app/live/limits.js';
 import { cellInfo, withRouteTracker } from '../public/app/live/live-model.js';
 
 let pass = 0, fail = 0;
@@ -22,6 +22,20 @@ for (const v of ['', 'Backup', '10:45 AM Backup', '10:45 AM', 'Called out', 'Day
 }
 eq('worked backup day not counted', max7IfSent({ cells: { Wed: 'Backup' }, act_dates: ['2026-12-09'] }, days, '2026-12-06', lim), null);
 eq('past backup day not counted', max7IfSent({ cells: { Sun: 'Backup' } }, days, '2026-12-07', lim), null);
+
+// #4628 (Hailey, Mon 12/07): today's backup already has its 2h of real hours, yet still counts as a full
+// route - the assign check counts today as max(real, full): 52.92h + 8h = 60.92h, Fri 12/04-Thu 12/10
+const hailey = { cells: { Mon: '11:05 AM Backup', Tue: '10:45 AM', Wed: '10:45 AM', Thu: '10:45 AM' },
+  day_hours: { '2026-12-04': 10.46, '2026-12-05': 10.46, '2026-12-07': 2, '2026-12-08': 10, '2026-12-09': 10, '2026-12-10': 10 },
+  act_dates: ['2026-12-04', '2026-12-05', '2026-12-07'], max7: 52.92 };
+eq('backup today counted', worst7IfSent(hailey, days, '2026-12-07', lim), { hours: 60.92, start: '2026-12-04', end: '2026-12-10' });
+eq('backup today counted (number)', max7IfSent(hailey, days, '2026-12-07', lim), 60.92);
+eq('today sent out already past a full route keeps the real hours',
+  max7IfSent({ ...hailey, day_hours: { ...hailey.day_hours, '2026-12-07': 11 } }, days, '2026-12-07', lim), 61.92);
+// a backup later in the week (not worked yet): a full route, as before
+const later = { cells: { Mon: '10:45 AM', Thu: '11:05 AM Backup' }, day_hours: { '2026-12-07': 10, '2026-12-10': 2 }, act_dates: ['2026-12-07'] };
+eq('backup later in the week', worst7IfSent(later, days, '2026-12-07', lim), { hours: 20, start: '2026-12-04', end: '2026-12-10' });
+eq('yesterday\'s backup stays as worked', max7IfSent({ ...hailey, cells: { Mon: '11:05 AM Backup' } }, days, '2026-12-08', lim), null);
 
 // liveRisks = withRouteTracker + the board's risk lines
 const today = '2026-12-10', now = Date.parse('2026-12-10T15:00:00');

@@ -26,7 +26,7 @@ import { certIndex, canDrive, certLabel } from '../lib/van-certs.js';
 import { inactiveIndex, leftTip, openLeftShift } from '../lib/inactive.js';
 import { AlertCards } from './alert-cards.js';
 import { answerNote, dispatchNote } from './answer-note.js';
-import { routeDays, backupDays, rtMismatches, rtBackupShown, max7IfSent, liveRisks } from './limits.js';
+import { routeDays, backupDays, rtMismatches, rtBackupShown, worst7IfSent, liveRisks } from './limits.js';
 import { HoursCheck } from './hours-check.js';
 import { driverCsv } from '../lib/driver-csv.js';
 import { parseISODate, weekLabel } from '../lib/weeks.js';
@@ -111,6 +111,8 @@ function last7(dayHours, endISO) {
   return Math.round(t * 100) / 100;
 }
 // max7IfSent ("if sent out": every backup day ahead as a full route) lives in limits.js (2026-12-06)
+// "Fri 12/04": the assign check's way of naming its 7 days (runner.py _hour_limits)
+const dayMD = (iso) => pd(iso).toLocaleDateString('en-US', { weekday: 'short' }) + ' ' + iso.slice(5, 7) + '/' + iso.slice(8, 10);
 
 // Weeks not built yet (2026-10-09): this week's Sunday through 12 weeks ahead, the published ones
 // left out — {week, future: true, label}, newest first. Only their days off show (future-week.js);
@@ -1803,9 +1805,9 @@ function Board() {
                 })}
                 <td class=${'lv-stat ' + hoursCls(x.clock_hours ?? x.hours)}>${x.clock_hours ?? x.hours}h</td>
                 <td class=${'lv-stat ' + max7Cls(x.max7 ?? 0)}>${x.max7 ?? '—'}${x.max7 != null ? 'h' : ''}${(() => {
-                  const ifs = max7IfSent(x, view.days, today, lim);
-                  return ifs == null ? '' : html`<div class=${'lv-ifsent ' + max7Cls(ifs)}
-                    title="If every backup day still ahead becomes a full route">if sent out: ${ifs}h</div>`;
+                  const w = worst7IfSent(x, view.days, today, lim);
+                  return w == null ? '' : html`<div class=${'lv-ifsent ' + max7Cls(w.hours)}
+                    title=${`If every backup day still ahead (today's included) becomes a full route: ${w.hours}h in 7 days (${dayMD(w.start)}-${dayMD(w.end)}; max ${max7Lim}h)`}>if sent out: ${w.hours}h</div>`;
                 })()}</td>
                 <td class=${'lv-stat ' + daysCls(nWorked)}>${nWorked}${(x.max_days7 ?? 0) > nWorked ? html`<div class=${'lv-ifsent' + (x.max_days7 >= HARD_RUN ? ' lv-bad' : x.max_days7 > maxD7 ? ' lv-warn' : '')}
                   title="Most days worked in any 7 days in a row, last week included">${x.max_days7} in 7d</div>` : ''}</td>

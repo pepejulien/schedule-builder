@@ -719,18 +719,26 @@ const isBkCell = (v) => {
 // "If sent out" (Jose 2026-10-07): Hours in 7 days (was "Max 7d") counts a backup day as 2h, so it can't say what
 // happens if a backup gets a route. This is the same number with every backup day still ahead
 // (not worked yet) counted as a full route. null = no such backup days.
-export function max7IfSent(d, days, today, lim) {
+// Today's backup counts too, even with real hours already in (a backup shows 2h at once): the
+// assign check (runner.py _hour_limits) counts today as max(real, full route) - so does this
+// (#4628, 2026-12-07: Hailey's Mon backup was left out, the column said 52.92h, the check 60.92h).
+// worst7IfSent = the number and its worst 7 days {hours, start, end}; max7IfSent = the number.
+export function worst7IfSent(d, days, today, lim) {
   const dh = { ...(d.day_hours || {}) }, act = new Set(d.act_dates || []), full = lim.primary_hours || 10;
-  const bk = days.filter((x) => x.date >= today && !act.has(x.date) && isBkCell((d.cells || {})[x.day]));
+  const bk = days.filter((x) => x.date >= today && (x.date === today || !act.has(x.date)) && isBkCell((d.cells || {})[x.day]));
   if (!bk.length) return null;
-  for (const x of bk) dh[x.date] = full;
-  let best = 0;
+  for (const x of bk) dh[x.date] = Math.max(Number(dh[x.date]) || 0, full);
+  let best = 0, end = days[days.length - 1].date;
   for (const x of days) {
     let t = 0;
     for (let k = 0; k < 7; k++) t += Number(dh[toISODate(addDays(parseISODate(x.date), -k))] || 0);
-    best = Math.max(best, t);
+    if (t > best) { best = t; end = x.date; }
   }
-  return Math.round(best * 100) / 100;
+  return { hours: Math.round(best * 100) / 100, start: toISODate(addDays(parseISODate(end), -6)), end };
+}
+export function max7IfSent(d, days, today, lim) {
+  const w = worst7IfSent(d, days, today, lim);
+  return w ? w.hours : null;
 }
 
 // The Live board's risks, one copy for the board and Route Tracker's Clock out view (2026-12-06):
