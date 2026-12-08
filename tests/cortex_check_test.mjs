@@ -169,4 +169,17 @@ eq('Saturday: tomorrow is next week', M.cortexDates('2026-11-29', '2026-12-05'),
 eq('next week shown on Saturday: its Sunday', M.cortexDates('2026-12-06', '2026-12-05'), ['2026-12-06']);
 eq('an older week: none', M.cortexDates('2026-11-22', '2026-12-03'), []);
 
+// ---- rostered in Amazon (2026-12-08): who Amazon's roster has on a day ----
+{
+  const cx = { services: [{ name: 'Standard Parcel', rows: [{ driver: 'Daniel Lee jr  Lynch', time: '11:25 AM', route: 'CX12', tid: 'A1' }, { driver: '', time: '10:45 AM' }] },
+    { name: 'Hub', rows: [{ driver: 'Zack Slater', time: '10:05 AM', tid: 'Z9' }] }] };
+  const f = M.rosteredIndex(cx);
+  eq('by name (jr / spaces)', f({ name: 'Daniel Lynch' }), { name: 'Daniel Lee jr Lynch', time: '11:25 AM', route: 'CX12', svc: 'Standard Parcel' });
+  eq('by Transporter ID', (f({ name: 'Zachary Slater', tid: 'Z9' }) || {}).svc, 'Hub');
+  eq('not rostered', f({ name: 'Ted New' }), undefined);
+  eq('day not read', M.rosteredIndex(null), null);
+  eq('empty day read: nobody', M.rosteredIndex({ services: [] })({ name: 'Daniel Lynch' }), undefined);
+  eq('hover words', M.rosteredTip(f({ name: 'Daniel Lynch' })), 'Rostered in Amazon · 11:25 AM · CX12 · Standard Parcel');
+}
+
 console.log(`RESULT ${pass} ${fail}`);

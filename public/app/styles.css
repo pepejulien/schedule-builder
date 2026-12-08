@@ -563,6 +563,11 @@ table.lv-grid { font-size: 12.5px; }
 .lv-blk.lv-has-tag { position: relative; padding-right: 13px; }
 .lv-rt-tag { position: absolute; top: 0; right: 0; bottom: 0; width: 6px; border-radius: 0 4px 4px 0;
   background-image: linear-gradient(135deg, #C3EB5E 25%, #6FA82B 25%, #6FA82B 50%, #C3EB5E 50%, #C3EB5E 75%, #6FA82B 75%, #6FA82B 100%); background-size: 8px 8px; }
+/* rostered in Amazon (Jose 2026-12-08): Amazon's navy strip on the left of the block, before Route Tracker's green */
+.lv-amz { position: relative; padding-left: 15px !important; }
+.lv-amz-tag { position: absolute; top: 0; left: 0; bottom: 0; width: 9px; border-radius: 4px 0 0 4px; background: #232F3E;
+  box-shadow: inset -3px 0 0 #FF9900; }
+.lv-blk.b-rtbk.lv-amz { border-color: #232F3E; }
 /* a backup in Route Tracker the schedule doesn't have yet (Jose 2026-10-08) */
 .lv-blk.b-left { background: transparent; border: 3px solid; padding: 2px 4px; color: var(--muted); }
 .lv-blk.b-left small { color: var(--muted2); }

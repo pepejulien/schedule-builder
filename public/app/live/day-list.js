@@ -39,7 +39,7 @@ export function DayPills({ view, day, today, onPick, dot }) {
 
 // goneOn(x, ISO) (2026-11-22): left the company that day — hidden when they have no work that day
 // (unless showGone), else tagged Left so the shift gets covered
-export function DayList({ view, viewRT, day, match, searching, Block, subLine, routeFor, bkFor, markOf, notes, lates, locks, risks,
+export function DayList({ view, viewRT, day, match, searching, Block, subLine, routeFor, amzFor = () => undefined, bkFor, markOf, notes, lates, locks, risks,
   ready, busy, onCell, onCounts, onFind, strip, onPost, offerLine, goneOn = () => false, showGone = false,
   today = '', leftHide = null, onLeftHide = null, leftAll = [] }) {
   const dd = view.days.find((x) => x.day === day) || view.days[0];
@@ -59,7 +59,8 @@ export function DayList({ view, viewRT, day, match, searching, Block, subLine, r
       // from today on and only while Route Tracker doesn't have them on a route
       : !lm && gone && route == null && isWorkCell(v) && openLeftShift(v, null, dd, today) ? v : null;
     if (gone && !showGone && !isWorkCell(v) && route == null && rtBk == null && !left) continue;
-    const r = { x, v, c, route, rtBk, left, gone };
+    const amz = route == null && rtBk == null && !left ? amzFor(x.name, dd.date) : undefined;
+    const r = { x, v, c, route, rtBk, left, gone, amz };
     if (x.notScheduled) { if (route != null) g.rt.push(r); continue; }
     if (left) g.left.push(r);
     else if (c.kind === 'road' || c.kind === 'trainee') (g.wave[c.top] = g.wave[c.top] || []).push(r);
@@ -82,8 +83,8 @@ export function DayList({ view, viewRT, day, match, searching, Block, subLine, r
     const tap = !x.notScheduled && (dd.open || notes[k]);
     const lk = lockOf(locks, x.name, dd.date);     // a locked day (2026-11-20), read-only here
     const body = html`
-      <div class=${'lvd-blk' + (hot ? ' lv-over' : '')}>${r.c.kind === 'empty' && r.route == null && r.rtBk == null && !r.left
-        ? html`<span class="lvd-none">—</span>` : html`<${Block} v=${r.v} route=${r.route} bk=${r.rtBk} left=${r.left} />`}</div>
+      <div class=${'lvd-blk' + (hot ? ' lv-over' : '')}>${r.c.kind === 'empty' && r.route == null && r.rtBk == null && !r.left && !r.amz
+        ? html`<span class="lvd-none">—</span>` : html`<${Block} v=${r.v} route=${r.route} bk=${r.rtBk} left=${r.left} amz=${r.amz} />`}</div>
       <div class="lvd-who">
         <b>${x.name}</b>${r.gone ? html` <span class="chip gray" title=${leftTip(r.gone)}>Left</span>` : ''}${notes[k] ? html` <span aria-label="Has a comment">💬</span>` : ''}${lates[k] ? html` <span title=${'Late — ' + lates[k].time} aria-label="Late arrival">⏰</span>` : ''}${
           lk ? html` <span title=${lockTip(lk)} aria-label=${lockTip(lk)}>🔒</span>` : ''}

@@ -108,3 +108,28 @@ export function tradePairs(items, key) {
 
 // the confirm question
 export const pushAsk = (moves) => `Push ${moves.map((m) => `${m.on} onto ${m.code}`).join(' and ')} in Amazon?`;
+
+/* Rostered in Amazon (2026-12-08, Jose: a different mark from Route Tracker's green when a driver is rostered to Amazon -
+   done the day before by the bookmark or the Operations app's Week plan). Both end up on Amazon's page, and Amazon's page
+   is what roster_cortex/{day} keeps (a Week plan save reads it again at once; the 3 PM read and "Read Amazon again" catch
+   a bookmark run). check.cortex = that day's doc -> (driver {name, tid}) -> {time, route, svc} | undefined; null when the
+   day hasn't been read. key: name -> person key (aliasKey / excuseKey). Pure. */
+export function rosteredIndex(cortex, key) {
+  if (!cortex || !Array.isArray(cortex.services)) return null;
+  const k = key || excuseKey;
+  const byKey = new Map(), byTid = new Map();
+  for (const sv of cortex.services) for (const r of (sv && Array.isArray(sv.rows) ? sv.rows : [])) {
+    const name = String((r && r.driver) || '').replace(/\s+/g, ' ').trim();
+    if (!name) continue;
+    const row = { name, time: String((r && r.time) || '').trim(), route: String((r && r.route) || '').trim(), svc: String((sv && sv.name) || '').trim() };
+    const t = String((r && r.tid) || '').trim(), kk = k(name);
+    if (t && !byTid.has(t)) byTid.set(t, row);
+    if (kk && !byKey.has(kk)) byKey.set(kk, row);
+  }
+  return (d) => {
+    const t = d && d.tid ? String(d.tid).trim() : '';
+    return (t && byTid.get(t)) || byKey.get(k((d && d.name) || '')) || undefined;
+  };
+}
+// the hover words for a rostered day
+export const rosteredTip = (a) => 'Rostered in Amazon' + [a.time, a.route, a.svc].filter(Boolean).map((s) => ' · ' + s).join('');

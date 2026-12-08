@@ -17,7 +17,7 @@ import { liveRequest, warmup } from '../solver-client.js';
 import { canLive, liveWeeks, liveWeek, watchLiveWeek, watchLiveLog, watchActualHours, watchLiveNotes, saveLiveNote, watchLiveConfirms, saveLiveConfirm, watchLiveAttendance, watchLiveLate, saveLiveLate,
   watchLiveSummary, canWatchSummary, canOffers, canTrades, activeListOnce, watchLocks, myUid, storeGet, canPushCortex, pushCortex, readCortexAgain } from '../api.js';
 import { useCortexWatch, cortexDays, CortexCard } from './cortex-check.js';
-import { aliasKey, cortexDates, pushAsk, dismiss as cxDismissOne } from './cortex-check-model.js';
+import { aliasKey, cortexDates, pushAsk, dismiss as cxDismissOne, rosteredIndex, rosteredTip } from './cortex-check-model.js';
 import { notOnWeek } from '../lib/add-to-week.js';
 import { lockOf, lockTip } from '../lib/locks.js';
 import { loadLeftHide, saveLeftHide, leftKeys, newLeftKeys } from './left-hide.js';
@@ -147,7 +147,7 @@ function RiskInfo({ d, risk, iso }) {
       d.notScheduled ? '✓ = already worked. Not on the schedule — fix it in Route Tracker or add them to the schedule.' : undefined) }} /></div>`;
 }
 
-function Block({ v, route, bk, left, why }) {
+function Block({ v, route, bk, left, why, amz }) {
   // left the company (2026-10-09): the shift they had, border only — the slot is open to cover
   if (left) {
     const w = cellInfo(left);
@@ -175,6 +175,14 @@ function Block({ v, route, bk, left, why }) {
   if (c.kind === 'empty' && bk != null) {
     return html`<div class="lv-blk b-rtbk" style=${`border-color:${SHIFT_COLORS.other}`}
       title="Backup in Route Tracker — the schedule will add it"><span>Backup</span><small>Route Tracker</small></div>`;
+  }
+  // rostered in Amazon (2026-12-08): Amazon's navy strip on the left, until Route Tracker has them on a route (green).
+  // Amazon has them but the board doesn't: a dashed "Amazon" block (the "doesn't match Amazon" card says more)
+  if (amz) {
+    const tip = rosteredTip(amz);
+    if (c.kind === 'empty') return html`<div class="lv-blk b-rtbk lv-amz" title=${tip}><i class="lv-amz-tag"></i><span>Amazon</span><small>${amz.time || 'Rostered'}</small></div>`;
+    return html`<div class=${'lv-blk lv-amz b-' + c.kind} style=${c.bg ? `background:${c.bg}` : ''} title=${(c.title ? c.title + ' · ' : '') + tip}>
+      <i class="lv-amz-tag"></i><span>${c.top}</span>${c.sub ? html`<small>${c.sub}</small>` : ''}</div>`;
   }
   if (c.kind === 'empty') return '';
   return html`<div class=${'lv-blk b-' + c.kind} style=${c.bg ? `background:${c.bg}` : ''} title=${c.title || undefined}>
@@ -893,7 +901,8 @@ function Board() {
   Object.assign(R.current, { sel, data, rep, eng, metaLive, busy, weeks, futs });
   const isFuture = (w) => !!w && (R.current.futs || []).some((x) => x.week === w);
   // "Doesn't match Amazon" (2026-12-04, card #4010): today's and tomorrow's Amazon roster + pushes, while shown
-  const cxSt = useCortexWatch(sel && !isFuture(sel) ? cortexDates(sel, todayISO()) : []);
+  // today + tomorrow; a future week too (Saturday: tomorrow is next week's Sunday) - there only for the rostered mark
+  const cxSt = useCortexWatch(sel ? cortexDates(sel, todayISO()) : []);
   const [cxSending, setCxSending] = useState(false);
   const saving = useRef(false);
   // Speed (2026-10-08): the grid shows a version as soon as it's known and the engine catches up
@@ -1663,7 +1672,11 @@ function Board() {
     ? html` · <span class=${max7Cls(last7(x.day_hours, endISO))}>Last 7d: ${last7(x.day_hours, endISO)}h</span>` : ''}</div>`;
   // "Doesn't match Amazon" (card #4010): today / tomorrow. No box on the driver rows any more (idea, 2026-12-05) —
   // the count at the top and its list of people with no row stay
-  const cxDays = cortexDays(view, today, cxSt, aliasKey(idsOf));
+  const cxDays = isFuture(sel) ? [] : cortexDays(view, today, cxSt, aliasKey(idsOf));
+  // rostered in Amazon (2026-12-08): today / tomorrow, from Amazon's roster as last read (roster_cortex)
+  const amzIdx = {};
+  for (const [iso, s] of Object.entries(cxSt)) { const f = rosteredIndex(s && s.check && s.check.cortex, aliasKey(idsOf) || undefined); if (f) amzIdx[iso] = f; }
+  const amzFor = (name, iso) => (amzIdx[iso] ? amzIdx[iso](drvOf.get(name) || { name }) : undefined);
   const cxCan = canPushCortex();
   // the count's tap: the first warning still shown (the people with no row, in the card)
   const cxJump = () => {
@@ -1733,7 +1746,7 @@ function Board() {
         dot=${canOffers() ? (date) => html`<${OfferDot} date=${date} />` : null} />
       <${DayList} view=${view} viewRT=${viewRT} day=${vday} searching=${!!q.trim() || !!vanF}
         match=${(n, x) => (!q.trim() || fold(n).includes(fold(q.trim()))) && (!x || vanOk(x))}
-        Block=${Block} subLine=${subLine} routeFor=${routeFor} bkFor=${bkFor} markOf=${markOf} notes=${notes} lates=${lates}
+        Block=${Block} subLine=${subLine} routeFor=${routeFor} amzFor=${amzFor} bkFor=${bkFor} markOf=${markOf} notes=${notes} lates=${lates}
         locks=${locksNow} risks=${risks} ready=${ready} busy=${busy} onCell=${(name, day) => setCell({ name, day })}
         goneOn=${goneOn} showGone=${showGone} today=${today} leftHide=${leftHide} onLeftHide=${setLeftHide} leftAll=${leftNow}
         onCounts=${setCounter} onFind=${goFind} strip=${html`${stripFor(vday)}${tradesFor(vday)}`}
@@ -1817,7 +1830,8 @@ function Board() {
                     title=${hot ? undefined : onRoute + (note ? `💬 ${note.text} — ${note.by || ''}\n` : '') + (c.partner ? `${v} — ${c.kind === 'trainer' ? 'training' : 'trainer'}: ${c.partner}` : v || (x.notScheduled ? 'Not on the schedule' : dd.open ? 'Not scheduled — click for options' : 'Closed'))}
                     onMouseEnter=${hot ? (e) => showPop(e, x.name, dd.date) : undefined}
                     onMouseLeave=${hot ? () => setPop(null) : undefined}
-                    onClick=${!x.notScheduled && (dd.open || note) ? () => { setPop(null); setCell({ name: x.name, day: dd.day }); } : undefined}><${Block} v=${v} route=${route} bk=${rtBk} left=${leftWas} why=${(x.unav_why || {})[dd.day]} />${
+                    onClick=${!x.notScheduled && (dd.open || note) ? () => { setPop(null); setCell({ name: x.name, day: dd.day }); } : undefined}><${Block} v=${v} route=${route} bk=${rtBk} left=${leftWas} why=${(x.unav_why || {})[dd.day]}
+                      amz=${route == null && rtBk == null && !leftWas ? amzFor(x.name, dd.date) : undefined} />${
                       note ? html`<span class="lv-notedot" aria-label="Has a comment">💬</span>` : ''}${
                       late ? html`<span class="lv-notedot" style="right:auto;left:2px" title=${'Late — ' + late.time} aria-label="Late arrival">⏰</span>` : ''}${
                       lk ? html`<span class="lv-notedot lk-pub" title=${lockTip(lk)} aria-label=${lockTip(lk)}>🔒</span>` : ''}</td>`;
@@ -1845,6 +1859,7 @@ function Board() {
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.mark}`}>Called out / No-show</span>
         <span class="lv-sw" style="background:transparent;border:2px solid #9aa3b2" title="Their shift after they left the company — the slot is open">Left the company</span>
         <span class="lv-sw lv-sw-route">Has a route (Route Tracker)</span>
+        <span class="lv-sw lv-amz" style=${`background:${SHIFT_COLORS.other}`} title="Amazon's roster has them that day (read after a Week plan save, at 3 PM, or with Read Amazon again)"><i class="lv-amz-tag"></i>Rostered in Amazon</span>
       </div>
       ${pop && risks[pop.name] && riskBy[pop.name] ? html`<div class="lv-pop" style=${`left:${pop.left}px;` + (pop.up != null
         ? `top:${pop.up}px;transform:translateY(-100%)` : `top:${pop.top}px`)}><${RiskInfo} d=${riskBy[pop.name]} risk=${risks[pop.name]} iso=${pop.iso} /></div>` : ''}

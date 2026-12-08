@@ -450,6 +450,15 @@
     }, cb),
     watchTradeProps: (id, cb) => listen('tradeprops/' + id, () => Object.values(get('tradeprops/' + id) || {})
       .sort((a, b) => a.at - b.at), cb),
+    // Amazon's roster of a day (roster_cortex/{day}, 2026-12-08): localStorage 'jajbmock:cortex/{day}' = [{driver, time,
+    // route, tid}] (one Standard Parcel service); nothing set = the day isn't read. No pushes on record. The comparison
+    // answers "nothing differs" (the Hub's real one is in jajb.js).
+    watchCortexCheck: (day, cb) => listen('cortex/' + day, () => {
+      const rows = get('cortex/' + day);
+      return { cortex: rows ? { services: [{ name: 'Standard Parcel', kind: 'sp', rows }] } : null, swaps: [], byhand: [] };
+    }, cb),
+    watchAssignerWork: (day, cb) => listen('assigner/' + day, () => get('assigner/' + day), cb),
+    cortexMismatches: (board, check) => ({ checked: !!(check && check.cortex), readAt: 0, changedAt: 0, items: [] }),
     deleteScheduleWeek: async (week) => {
       const all = weeks(); delete all[week]; put('weeks', all);
       localStorage.removeItem(K + 'log/' + week);
