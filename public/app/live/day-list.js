@@ -54,7 +54,10 @@ export function DayList({ view, viewRT, day, match, searching, Block, subLine, r
     const lm = x.left ? markOf(x.name, dd.day) : null;
     const gone = goneOn(x, dd.date);
     // the shift they left, only while it's still open from today on (card #3195); past / covered = like any gone driver
-    const left = lm && lm.kind === 'left' && lm.was && gone && openLeftShift(v, lm.was, dd, today) ? lm.was : null;
+    const left = lm && lm.kind === 'left' && lm.was && gone && openLeftShift(v, lm.was, dd, today) ? lm.was
+      // the roster says they left but their shift is still on the schedule (2026-12-08, JoeDon): the same empty outline,
+      // from today on and only while Route Tracker doesn't have them on a route
+      : !lm && gone && route == null && isWorkCell(v) && openLeftShift(v, null, dd, today) ? v : null;
     if (gone && !showGone && !isWorkCell(v) && route == null && rtBk == null && !left) continue;
     const r = { x, v, c, route, rtBk, left, gone };
     if (x.notScheduled) { if (route != null) g.rt.push(r); continue; }

@@ -390,7 +390,7 @@ const DAY_ORDER = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 // What one driver is doing on one day, and everything that can be done about it.
 // rt = the same driver as the hours checks see them (withRouteTracker: today's open route), 2026-10-10
-function CellMenu({ d, day, info, mark, busy, onClose, act, opt, fills, view, risk, note, onSaveNote, late, rec, onSaveLate, route, rt }) {
+function CellMenu({ d, day, info, mark, busy, onClose, act, opt, fills, view, risk, note, onSaveNote, late, rec, onSaveLate, route, rt, rosterGone }) {
   const gone = mark && mark.kind === 'left';
   const v = (d.cells || {})[day] || '';
   const c = cellInfo(v);
@@ -478,6 +478,9 @@ function CellMenu({ d, day, info, mark, busy, onClose, act, opt, fills, view, ri
       ${kind === 'disp' || kind === 'meet' ? html`<div class="dm-grid one">
         <${Act} icon="−" title=${kind === 'disp' ? 'Take off dispatch' : 'Take out of the meeting'} sub="The day becomes free"
           tone="dm-danger" busy=${busy} onClick=${() => act('unduty', { name: d.name, day })} /></div>` : ''}
+      ${mark && !gone && mark.was && (mark.kind === 'callout' || mark.kind === 'noshow') ? html`<div class="dm-grid one">
+        <${Act} icon="↩" title="Back on the schedule" sub=${`Changed their mind — the ${mark.kind === 'noshow' ? 'no-show' : 'call-off'} comes off and the ${mark.was} goes back to ${first}`}
+          busy=${busy} onClick=${() => act('clear', { name: d.name, day, restore: true })} /></div>` : ''}
       ${mark && !gone ? html`<div class="dm-grid one"><${Act} icon="↺" title="Clear this mark" sub="Doesn't put the shift back"
         busy=${busy} onClick=${() => act('clear', { name: d.name, day })} /></div>` : ''}
       ${gone ? html`
@@ -525,6 +528,8 @@ function CellMenu({ d, day, info, mark, busy, onClose, act, opt, fills, view, ri
 
       ${kind === 'disp' || kind === 'meet' || kind === 'trainer' || kind === 'trainee' || role || mark || free ? '' : html`<p class="muted">Nothing to change here.</p>`}
       ${info.open && !d.left ? html`<div class="dm-sec">${first} left the company</div>
+        ${rosterGone && role ? html`<div class="dm-info warn">The roster says ${first} no longer works here, but this shift is still under them
+          (Route Tracker still lists it). If that's right, take them off below.</div>` : ''}
         <div class="dm-grid one"><${Act} icon="⏏" title="Quit or fired" sub=${`Every shift from ${day} on comes off — the slots open up`}
           tone="dm-danger" busy=${busy} onClick=${() => act('left', { name: d.name, day })} /></div>` : ''}
       ${busy ? html`<p class="muted" style="margin-top:10px"><${Spinner}/> Saving…</p>` : ''}
@@ -1150,7 +1155,11 @@ function Board() {
       if (!di || !drv) { autoTried.current.add(r.id); continue; }
       const cellTxt = String((drv.cells || {})[di.day] || '');
       const marked = (s.marks || []).some((m) => m.name === drv.name && m.day === di.day);
-      if (marked || !cellTxt || /^(Called out|No-show|Day off|Unavailable|Dispatch)$/.test(cellTxt) || /TRAIN/.test(cellTxt)) {
+      // someone already took that day's mark off by hand (Clear / Back on the schedule, 2026-12-08):
+      // a dispatch record must not put it back each time the board opens
+      const cleared = ((R.current.rep && R.current.rep.edits) || []).some((e) => typeof e === 'string'
+        && e.startsWith(`Cleared ${drv.name}'s `) && e.endsWith(` mark on ${di.day}`));
+      if (marked || cleared || !cellTxt || /^(Called out|No-show|Day off|Unavailable|Dispatch)$/.test(cellTxt) || /TRAIN/.test(cellTxt)) {
         autoTried.current.add(r.id); continue;
       }
       autoTried.current.add(r.id);
@@ -1427,6 +1436,13 @@ function Board() {
         + '(or Jose on the Driver Dashboard) can take it off.\n\nOK = clear the mark on the schedule anyway.')) return;
       const m = await run('clear_mark', p);
       if (!m.ok) { toast(m.error.message, 'err'); return; }
+      if (p.restore) {
+        const back = ((m.report && m.report.drivers) || []).find((x) => nameKey(x.name) === nameKey(p.name));
+        const cell = back && (back.cells || {})[p.day];
+        toast(cell ? `${p.name} is back on the schedule ${p.day} (${cell}).`
+          : `Mark cleared, but the shift couldn't be put back — see the change log.`, cell ? undefined : 'warn');
+        setCell(null);
+      }
       // a "Called off" / "No-show" answer for that day would only put the mark back: take it back too
       // (Route Tracker then asks "what happened?" again unless they get a route there)
       const c = di && Object.values(confirms).find((x) => x.day === di.date && nameKey(x.name) === nameKey(p.name)
@@ -1791,7 +1807,10 @@ function Board() {
                   const route = routeFor(x.name, dd.date);
                   const rtBk = c.kind === 'empty' && route == null ? bkFor(x.name, dd.date) : undefined;
                   const lm = x.left ? markOf(x.name, dd.day) : null;
-                  const leftWas = lm && lm.kind === 'left' && lm.was ? lm.was : null;
+                  const leftWas = lm && lm.kind === 'left' && lm.was ? lm.was
+                    // the roster says they left but the shift is still under them (2026-12-08, JoeDon): an empty
+                    // outline too, from today on, unless Route Tracker has them on a route
+                    : !x.notScheduled && !lm && route == null && goneOn(x, dd.date) && openLeftShift(v, null, dd, today) ? v : null;
                   const onRoute = route == null ? (rtBk != null ? 'Backup in Route Tracker — the schedule will add it\n' : '')
                     : (route ? `On route ${route} (Route Tracker)\n` : 'On a route (Route Tracker)\n');
                   return html`<td class=${'lv-cell k-' + c.kind + (dd.date === today ? ' today' : '') + (dd.open ? '' : ' closed') + (hot ? ' lv-over' : '')}
@@ -1852,7 +1871,7 @@ function Board() {
     </div>
 
     ${cell && byName[cell.name] ? html`<${CellMenu} d=${byName[cell.name]} day=${cell.day}
-      info=${view.days.find((x) => x.day === cell.day)} mark=${markOf(cell.name, cell.day)} busy=${busy}
+      info=${view.days.find((x) => x.day === cell.day)} mark=${markOf(cell.name, cell.day)} busy=${busy} rosterGone=${goneDay(cell.name, cell.day)}
       opt=${opts && opts.data && opts.data.name === cell.name ? (opts.data.days.find((x) => x.day === cell.day) || null) : null}
       fills=${waveFills(view, cell.day)} view=${view} risk=${risks[cell.name]} rt=${riskBy[cell.name]}
       note=${notes[(view.days.find((x) => x.day === cell.day) || {}).date + '|' + cell.name]}

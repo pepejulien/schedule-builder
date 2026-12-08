@@ -3032,9 +3032,27 @@ def apply_mark(payload_json):
         return _crash()
 
 
+def _put_back(was):
+    """A mark's `was` -> apply_add's {role, wave?}, or None (no shift that day). '10:45 AM route' -> a
+    route in that wave, '10:45 AM Backup' / 'Backup' -> a backup (same as the Hub's schedule_unmark.py)."""
+    was = str(was or "").strip()
+    if not was or was in ("Dispatch",) or "Meeting" in was:
+        return None
+    m = re.match(r"(\d{1,2}:\d{2} [AP]M)", was)
+    role = "backup" if "backup" in was.lower() else "road"
+    if m:
+        return dict(role=role, wave=m.group(1))
+    # a route with no wave: one more on the day if it's full (the counts stay as set)
+    return dict(role=role, **({"extra_route": True, "keep_counts": True} if role == "road" else {}))
+
+
 def clear_mark(payload_json):
-    """payload: {name, day}. Remove a call-out / no-show / day-off mark. The
-    shift it freed is NOT put back - assign it again if they're working."""
+    """payload: {name, day, restore?}. Remove a call-out / no-show / day-off mark. Without
+    `restore` the shift it freed is NOT put back. With `restore` (Jose 2026-12-08: they called
+    off, then changed their mind) the shift the mark took (`was`) goes back to them - a full
+    wave just shows one over, like any added route; their own shift, so the hour pop-ups don't
+    ask again. One undo step for both. If the rules refuse the shift, the mark is still cleared
+    and the change log says the shift wasn't put back."""
     try:
         p = json.loads(payload_json)
         res, cfg = _STATE.get("res"), _STATE.get("cfg")
@@ -3052,6 +3070,19 @@ def clear_mark(payload_json):
             del _STATE["marks"][day]
         _STATE["edits"].append(f"Cleared {mk['name']}'s "
                                f"{MARK_LABEL.get(mk['kind'], mk['kind']).lower()} mark on {day}")
+        back = _put_back(mk.get("was")) if p.get("restore") and mk.get("kind") != "left" else None
+        if back:
+            i, dr = _find(res, mk["name"])
+            if dr is not None and not res.cell[day].get(i):
+                depth = len(_STATE["undo"])
+                a = json.loads(apply_add(json.dumps(dict(name=mk["name"], day=day, **back,
+                                                         confirm_limits=True, confirm_unavailable=True))))
+                del _STATE["undo"][depth:]            # one undo step: back to before the clear
+                if a.get("ok") is False:
+                    _STATE["edits"].append(f"{mk['name']}'s {day} {mk['was']} was not put back: "
+                                           f"{str(a.get('message'))[:200]}")
+                else:
+                    return json.dumps(a, default=str)
         chk = _verify(res)
         res.infeasible = _recount_short(res, chk)
         _save_out(res)
