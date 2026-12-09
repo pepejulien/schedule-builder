@@ -2337,8 +2337,10 @@ ALT_BACKUPS = 10      # other drivers offered (unticked) when some route drivers
 
 def roster_plan(payload_json):
     """payload: {day, rows: Amazon's associate rows that day (every service) | null}.
-    Read-only. Returns {live, rows, diff, short, pairs, changes: [{id, kind, name, wave, why,
-    checked, with?, with_wave?, with_why?}]}:
+    Read-only. Returns {live, rows, diff, short, pairs, people: [{name, role: route | backup,
+    rank, tier, est, avg, ot, off}] (every plain route driver and backup, as if on a route that
+    day), bh, cap, ot_save, changes: [{id, kind, name, wave, why, checked, with?, with_wave?,
+    with_why?}]}:
       kind 'backup' - more route drivers than Amazon rows: this route becomes a backup (ticked);
                       then up to ALT_BACKUPS more, next in line, unticked with alt=True, so
                       dispatch can untick one and tick someone else (Jose 2026-11-15);
@@ -2413,8 +2415,14 @@ def roster_plan(payload_json):
             # next in line for backup, unticked: untick a pick, tick one of these instead
             for x in [x for x in _rp_order(route)[::-1] if x["name"] not in used][:ALT_BACKUPS]:
                 ch("backup", x, False, _rp_why(x))["alt"] = True
+        # (2026-12-09) everyone's numbers, for the Week plan's swaps it makes by itself (Morning
+        # operations rosterplan.js autoSwaps): the same ranking facts as the checklist's words
+        people = [dict(name=x["name"], role=role, rank=x["rank"], tier=x["tier"], est=x["est"],
+                       avg=x["avg"], ot=round(x["ot"], 2), off=x["off"])
+                  for role, xs in (("route", route), ("backup", backs)) for x in xs]
         return json.dumps(dict(ok=True, day=day, live=live, rows=rows, diff=diff, short=short,
-                               pairs=pairs, changes=changes), default=str)
+                               pairs=pairs, changes=changes, people=people, bh=res.BH,
+                               cap=res.HCAP or 40, ot_save=OT_SAVE_H), default=str)
     except Exception:  # noqa: BLE001
         return _crash()
 

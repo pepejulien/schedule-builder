@@ -72,6 +72,17 @@ ok(p.get('ok') and p['live'] == live and p['diff'] == 0, 'same count: diff 0')
 ok(not [c for c in p['changes'] if c['kind'] != 'six'], 'same count: no backup / route changes')
 ok(all(not c['checked'] for c in p['changes'] if c['kind'] == 'six'), '6-day offers start unticked')
 
+# everyone's numbers for the Week plan's own swaps (2026-12-09): every plain route driver and backup, once
+pp = p['people']
+ok({x['name'] for x in pp if x['role'] == 'route'} == {x['name'] for x in r0['drivers'] if kinds(x['cells'].get(D)) == 'route'},
+   'people: every plain route driver (no trainee)')
+ok({x['name'] for x in pp if x['role'] == 'backup'} == {x['name'] for x in r0['drivers'] if kinds(x['cells'].get(D)) == 'backup'},
+   'people: every backup')
+ok(all(isinstance(x['est'], (int, float)) and isinstance(x['avg'], (int, float)) and x['rank'] in (0, 1, 2, 3, 4)
+       and abs(x['ot'] - max(0, x['est'] - p['cap'])) < 0.01 for x in pp), 'people: est / avg / rank / ot are numbers that agree')
+ok(p['bh'] == runner._STATE['res'].BH and p['cap'] == (runner._STATE['res'].HCAP or 40) and p['ot_save'] == runner.OT_SAVE_H,
+   'the backup-day hours, the overtime line and the 3-hour saving go with them')
+
 # no Amazon count: only the 6-day check
 p = J(runner.roster_plan, {'day': D, 'rows': None, 'today': TODAY})
 ok(p.get('ok') and p['rows'] is None and p['diff'] == 0, 'no count: diff 0')

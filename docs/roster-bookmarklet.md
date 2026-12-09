@@ -47,6 +47,11 @@ a checklist before anything else:
   **3 hours or more** (`OT_SAVE_H` in runner.py); closer than that, the better tier wins. The
   checklist shows it: "about 46h this week with this route (days run ~11.4h), ~6h overtime".
 - Training pairs are never touched (they change only by a rebuild).
+- **The numbers go out too (2026-12-09).** `roster_plan` also returns `people` (every plain route
+  driver and backup: `rank`, `tier`, `est`, `avg`, `ot`, `off`), `bh`, `cap` and `ot_save`. The
+  Operations page's Week plan uses them for the swaps it makes by itself when Roster is pressed
+  (Morning operations `site/rosterplan.js` `autoSwaps`: hours, then 3 h+ of overtime saved, then
+  a Top performer / Solid backup for an Underperforming / Termination review driver).
 
 **Change the Live board** sends the ticked items (`jajb-roster-apply`) to the app window, which
 runs `roster_apply` — one undo step, one save (expected rev; a save someone beat is redone up to
