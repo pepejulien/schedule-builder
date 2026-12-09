@@ -178,7 +178,9 @@ export function allowedCompass() {
   if (!J || typeof J.agentCall !== 'function') return false;
   const me = J.me && J.me();
   if (!me || !me.active) return false;
-  return !!(J.has('schedule') && ((me.apps || {}).compass || J.isOwner()));
+  // 2026-12-09 (Jose): Compass is open to every login with the Schedule Builder; apps.compass is its OFF switch now
+  // (only exactly false keeps a login out — the Hub's "Who can sign in"). The owner always gets in.
+  return !!(J.has('schedule') && (J.isOwner() || (me.apps || {}).compass !== false));
 }
 
 let mounted = false;
