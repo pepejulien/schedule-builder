@@ -80,3 +80,22 @@ export function openLeftShift(cellValue, leftWas, dd, todayISO) {
 export const leftTip =(g) => (g && g.why === 'end' ? `Left the company (last day ${g.endDate}) — give this shift to someone else`
   : g && g.why === 'left' ? 'Left the company — give this shift to someone else'
   : 'No longer with us (Amazon offboarded or marked former on the roster) — give this shift to someone else');
+
+// A day's head counts without the drivers who left (2026-12-08, Jose: JoeDon Nippert): someone offboarded on the
+// roster keeps their shifts in the schedule (only the board's "Left the company" takes them off), so they were
+// counted in "N/M drivers · N/M backups" at the top. From today on, a gone driver's route / backup that day is
+// taken out of routes_filled / backup_filled. Past days stay as they are (they may have worked them).
+// dd = a view day {day, date, routes_filled, backup_filled}; drivers = [{cells: {day: text}}];
+// goneOn(x, ISO) truthy = gone that day -> a copy of dd   (pure)
+export function countsWithoutGone(dd, drivers, goneOn, todayISO) {
+  if (!dd || !dd.date || (todayISO && dd.date < todayISO)) return dd;
+  let r = 0, b = 0;
+  for (const x of drivers || []) {
+    const v = String(((x && x.cells) || {})[dd.day] || '');
+    if (!/^\d{1,2}:\d{2}/.test(v) || !goneOn(x, dd.date)) continue;
+    if (/Backup/.test(v)) b++;
+    else if (!/TRAIN helper|meeting/i.test(v)) r++;
+  }
+  return r || b ? { ...dd, routes_filled: Math.max(0, (Number(dd.routes_filled) || 0) - r),
+    backup_filled: Math.max(0, (Number(dd.backup_filled) || 0) - b) } : dd;
+}

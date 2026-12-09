@@ -23,7 +23,7 @@ import { lockOf, lockTip } from '../lib/locks.js';
 import { loadLeftHide, saveLeftHide, leftKeys, newLeftKeys } from './left-hide.js';
 import { driverIds, renameLocks } from '../lib/driver-identity.js';
 import { certIndex, canDrive, certLabel } from '../lib/van-certs.js';
-import { inactiveIndex, leftTip, openLeftShift } from '../lib/inactive.js';
+import { inactiveIndex, leftTip, openLeftShift, countsWithoutGone } from '../lib/inactive.js';
 import { AlertCards } from './alert-cards.js';
 import { answerNote, dispatchNote } from './answer-note.js';
 import { routeDays, backupDays, rtMismatches, rtBackupShown, worst7IfSent, liveRisks } from './limits.js';
@@ -1773,14 +1773,14 @@ function Board() {
         <thead><tr>
           <th class="lv-namecol">${canOffers() ? html`<button class="primary small lv-postbtn" onClick=${postDay}
             title="Post a VET or VTO offer to drivers' phones">Post an offer</button>` : ''}Driver</th>
-          ${view.days.map((x) => html`<th class=${(x.date === today ? 'today ' : x.date < today ? 'past ' : '') + (x.open ? '' : 'closed') + (dayF.includes(x.day) ? ' lv-dayon' : '')}>
+          ${view.days.map((x0) => { const x = countsWithoutGone(x0, view.drivers, goneOn, today); return html`<th class=${(x.date === today ? 'today ' : x.date < today ? 'past ' : '') + (x.open ? '' : 'closed') + (dayF.includes(x.day) ? ' lv-dayon' : '')}>
             ${x.day} <span class="lv-date">${shortDate(x.date)}</span>
             ${x.open ? html`<button class="lv-fill lv-fillbtn" disabled=${!ready || busy} onClick=${() => setCounter(x.day)}
               title="Routes and backups filled / needed — click to change the counts">
               <span class=${x.routes_filled < x.routes ? 'lv-bad' : ''}>${headCounts(x).drivers}</span>
               <span class=${x.backup_filled < x.backup ? 'lv-warnc' : ''}> · ${headCounts(x).backups}</span></button>`
               : html`<div class="lv-fill">closed</div>`}
-            ${canOffers() ? html`<${OfferDayLine} date=${x.date} onPick=${x.open ? () => setDayF([x.day]) : null} />` : ''}</th>`)}
+            ${canOffers() ? html`<${OfferDayLine} date=${x.date} onPick=${x.open ? () => setDayF([x.day]) : null} />` : ''}</th>`; })}
           <th class="lv-stat" title="On the clock this week (scheduled)">Week</th>
           <th class="lv-stat" title=${`Most hours on the clock in any 7 days in a row, last week included (max ${max7Lim}h). A backup counts 2h; "if sent out" counts each backup day still ahead as a full route.`}>Hours<br/>in 7 days</th>
           <th class="lv-stat" title=${`Days worked this week. Usual max ${maxD7} in any 7 days in a row — last week counts ("in 7d" shows it when last week adds to it); a 6th needs the pop-up.`}>Days</th>

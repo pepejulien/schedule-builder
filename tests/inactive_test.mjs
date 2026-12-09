@@ -1,7 +1,7 @@
 // Drivers who left (2026-11-22, card #1426): public/app/lib/inactive.js — the one "inactive driver" test,
 // plus the build's exclude of the ones left out.
 //   node tests/inactive_test.mjs
-import { inactiveIndex, goneForWeek, isWorkCell, leftTip } from '../public/app/lib/inactive.js';
+import { inactiveIndex, goneForWeek, isWorkCell, leftTip, countsWithoutGone } from '../public/app/lib/inactive.js';
 import { assembleFromWizard } from '../public/app/build-inputs.js';
 import { withoutGone, dayViews, conflictsOf, reviewsWaiting } from '../public/app/live/requests-model.js';
 import { weekUnavailable } from '../public/app/lib/driver-prefs.js';
@@ -110,6 +110,17 @@ eq('end date before the Sunday = gone', goneForWeek(['Dana Leaving'], active, '2
   eq('conflicts still run', conflictsOf(r.off, { [W]: null }, T, r.reviews).drivers, 0);
   // the weekly build ignores a closed day off (it was closed — not reopened if they come back)
   eq('build: closed day off not used', Object.keys(weekUnavailable(null, off[W], W)).sort(), ['Alex Keller', 'Austin Edward Bowen', 'Dana Leaving']);
+}
+
+{ // the top counts leave out drivers who left (2026-12-08, JoeDon Nippert): from today on only
+  const dd = { day: 'Wed', date: '2026-12-09', routes: 41, routes_filled: 41, backup: 3, backup_filled: 3 };
+  const drs = [{ name: 'Gone G', cells: { Wed: '11:05 AM', Tue: '10:25 AM Backup' } }, { name: 'Here H', cells: { Wed: '10:25 AM' } },
+    { name: 'Gone T', cells: { Wed: '9:45 AM TRAIN helper (w/ X)' } }];
+  const g = (x) => /^Gone/.test(x.name);
+  eq('gone route not counted', countsWithoutGone(dd, drs, g, '2026-12-08').routes_filled, 40);
+  eq('gone backup not counted', countsWithoutGone({ ...dd, day: 'Tue', date: '2026-12-08' }, drs, g, '2026-12-08').backup_filled, 2);
+  eq('past day unchanged', countsWithoutGone({ ...dd, date: '2026-12-01' }, drs, g, '2026-12-08').routes_filled, 41);
+  eq('nobody gone: same object', countsWithoutGone(dd, drs, () => false, '2026-12-08') === dd, true);
 }
 
 console.log(`inactive: ${pass} passed, ${fail} failed`);

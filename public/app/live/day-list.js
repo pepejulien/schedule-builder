@@ -6,7 +6,7 @@ import { cellInfo, WAVE_COLORS, SHIFT_COLORS } from './live-model.js';
 import { parseISODate } from '../lib/weeks.js';
 import { headCounts } from './offers-model.js';
 import { lockOf, lockTip } from '../lib/locks.js';
-import { isWorkCell, leftTip, openLeftShift } from '../lib/inactive.js';
+import { isWorkCell, leftTip, openLeftShift, countsWithoutGone } from '../lib/inactive.js';
 import { leftKeys, newLeftKeys } from './left-hide.js';
 
 // "10:05 AM" < "10:25 AM" < "1:05 PM"
@@ -42,7 +42,8 @@ export function DayPills({ view, day, today, onPick, dot }) {
 export function DayList({ view, viewRT, day, match, searching, Block, subLine, routeFor, amzFor = () => undefined, bkFor, markOf, notes, lates, locks, risks,
   ready, busy, onCell, onCounts, onFind, strip, onPost, offerLine, goneOn = () => false, showGone = false,
   today = '', leftHide = null, onLeftHide = null, leftAll = [] }) {
-  const dd = view.days.find((x) => x.day === day) || view.days[0];
+  // the top counts leave out drivers who left (2026-12-08, lib/inactive.js countsWithoutGone)
+  const dd = countsWithoutGone(view.days.find((x) => x.day === day) || view.days[0], view.drivers, goneOn, today);
   const date = parseISODate(dd.date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
   const g = { wave: {}, bk: [], trainer: [], other: [], rt: [], out: [], left: [], off: [], free: [] };
   for (const x of viewRT.drivers) {
