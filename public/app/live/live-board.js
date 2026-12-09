@@ -180,9 +180,9 @@ function Block({ v, route, bk, left, why, amz }) {
   // Amazon has them but the board doesn't: a dashed "Amazon" block (the "doesn't match Amazon" card says more)
   if (amz) {
     const tip = rosteredTip(amz);
-    if (c.kind === 'empty') return html`<div class="lv-blk b-rtbk lv-amz" title=${tip}><i class="lv-amz-tag"></i><span>Amazon</span><small>${amz.time || 'Rostered'}</small></div>`;
+    if (c.kind === 'empty') return html`<div class="lv-blk b-rtbk lv-amz" title=${tip}><span>Amazon</span><small>${amz.time || 'Rostered'}</small></div>`;
     return html`<div class=${'lv-blk lv-amz b-' + c.kind} style=${c.bg ? `background:${c.bg}` : ''} title=${(c.title ? c.title + ' · ' : '') + tip}>
-      <i class="lv-amz-tag"></i><span>${c.top}</span>${c.sub ? html`<small>${c.sub}</small>` : ''}</div>`;
+      <span>${c.top}</span>${c.sub ? html`<small>${c.sub}</small>` : ''}</div>`;
   }
   if (c.kind === 'empty') return '';
   return html`<div class=${'lv-blk b-' + c.kind} style=${c.bg ? `background:${c.bg}` : ''} title=${c.title || undefined}>
@@ -1859,7 +1859,7 @@ function Board() {
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.mark}`}>Called out / No-show</span>
         <span class="lv-sw" style="background:transparent;border:2px solid #9aa3b2" title="Their shift after they left the company — the slot is open">Left the company</span>
         <span class="lv-sw lv-sw-route">Has a route (Route Tracker)</span>
-        <span class="lv-sw lv-amz" style=${`background:${SHIFT_COLORS.other}`} title="Amazon's roster has them that day (read after a Week plan save, at 3 PM, or with Read Amazon again)"><i class="lv-amz-tag"></i>Rostered in Amazon</span>
+        <span class="lv-sw lv-amz" style=${`background:${SHIFT_COLORS.other}`} title="Amazon's roster has them that day (read after a Week plan save, at 3 PM, or with Read Amazon again)"><span>Rostered in Amazon</span></span>
       </div>
       ${pop && risks[pop.name] && riskBy[pop.name] ? html`<div class="lv-pop" style=${`left:${pop.left}px;` + (pop.up != null
         ? `top:${pop.up}px;transform:translateY(-100%)` : `top:${pop.top}px`)}><${RiskInfo} d=${riskBy[pop.name]} risk=${risks[pop.name]} iso=${pop.iso} /></div>` : ''}
