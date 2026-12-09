@@ -1,6 +1,6 @@
 // Who may chat with Compass in the Schedule Builder (public/app/compass.js allowedCompass). 2026-12-09 (Jose): Compass
-// is open to every active login with the Schedule Builder; apps.compass is its OFF switch (only exactly false keeps a
-// login out); the owner always gets in. Before that a login needed apps.compass ticked.
+// is open to every active login with the Schedule Builder. The per-person apps.compass switch plays no part any more:
+// never set, true or false (what the Hub's access list saved for an unticked box) — all the same.
 //   node tests/compass_gate_test.mjs
 let pass = 0, fail = 0;
 const ok = (name, cond) => { if (cond) pass++; else { fail++; console.log(`FAIL ${name}`); } };
@@ -28,10 +28,10 @@ const as = (me) => { ME = me; return allowedCompass(); };
 
 ok('Schedule Builder, Compass never set: in', as({ active: true, apps: { schedule: true } }) === true);
 ok('Schedule Builder, Compass ticked: in', as({ active: true, apps: { schedule: true, compass: true } }) === true);
-ok('Schedule Builder, Compass switched off: out', as({ active: true, apps: { schedule: true, compass: false } }) === false);
+ok('Schedule Builder, Compass saved as false: in (the switch is gone)', as({ active: true, apps: { schedule: true, compass: false } }) === true);
 ok('no Schedule Builder: out', as({ active: true, apps: { assigner: true } }) === false);
 ok('no Schedule Builder, Compass ticked: out', as({ active: true, apps: { compass: true } }) === false);
-ok('the owner, Compass switched off: in', as({ active: true, owner: true, apps: { schedule: true, compass: false } }) === true);
+ok('the owner with the Schedule Builder: in', as({ active: true, owner: true, apps: { schedule: true, compass: false } }) === true);
 ok('a login that is not active: out', as({ active: false, apps: { schedule: true } }) === false);
 ok('nobody signed in: out', as(null) === false);
 ok('no apps list at all: out', as({ active: true }) === false);
