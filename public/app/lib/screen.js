@@ -5,7 +5,8 @@
 // left out) with what's open first — an open pop-up, then the open driver / picked day — then the rest of <main>
 // (the Hub draft bar included). Never the chat itself or the nav; never a password or hidden field's value.
 // Cut at SCREEN_CAP characters; cut = how many were left out. No Preact here, so a node test can run it.
-export const SCREEN_CAP = 15000;
+// 60,000 = agent_kit's SCREEN_TEXT_MAX (2026-12-08, HQ #4768): Compass reads past the first 15,000 with screen_more.
+export const SCREEN_CAP = 60000;
 // the agent chat's own boxes (/agent-chat/agent-chat.js) — never sent back to it
 const CHAT = '#wrPanel,#wrBtn,#wrView,#wrDm,#wrSidePick,#wrNo';
 const DIALOGS = '[role=dialog],.edit-modal,.daymodal';

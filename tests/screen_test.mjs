@@ -1,6 +1,6 @@
 // Compass sees the screen (2026-12-04, HQ #2239): lib/screen.js readScreen() on a small fake page — the page name,
 // an open pop-up first, the week / day / driver, filters, never a password or hidden value, never the chat or the
-// nav, and the 15,000-character cap with cut = what was left out.
+// nav, and the 60,000-character cap (agent_kit's SCREEN_TEXT_MAX) with cut = what was left out.
 //   node tests/screen_test.mjs
 import { readScreen, SCREEN_CAP } from '../public/app/lib/screen.js';
 
@@ -159,10 +159,14 @@ function livePage(extra = []) {
 
 // ---- the cap ----
 {
-  const big = 'x'.repeat(20000);
+  eq('the cap matches agent_kit', SCREEN_CAP, 60000);
+  const mid = readScreen(docOf(livePage([h('div', {}, 'x'.repeat(20000))])), { route: 'live' });
+  eq('20,000 characters are not cut', mid.cut, 0);
+  ok('20,000 characters all sent', mid.text.length > 20000, mid.text.length);
+  const big = 'x'.repeat(70000);
   const s = readScreen(docOf(livePage([h('div', {}, big)])), { route: 'live' });
   eq('text cut to the cap', s.text.length, SCREEN_CAP);
-  const full = readScreen(docOf(livePage()), { route: 'live' }).text.length + 1 + 20000;
+  const full = readScreen(docOf(livePage()), { route: 'live' }).text.length + 1 + 70000;
   eq('cut = what was left out', s.cut, full - SCREEN_CAP);
   ok('the pop-up survives the cut', s.text.startsWith('── Open pop-up'), s.text.slice(0, 40));
 }
