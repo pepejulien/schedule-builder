@@ -20,6 +20,11 @@
 > same config, identical week. **Compass**, the Hub's scheduling agent, uses it: its chat is the Hub's shared
 > `/agent-chat/` panel (`app/compass.js`), it builds and fixes the week as a draft, and a person publishes. Nothing in
 > the cloud can publish. Tests: the existing suites + JAJB-Hub `schedule-functions/tests/emu_jobs.test.mjs`.
+> **Route-fix cards (2026-12-10):** Compass may propose a fix to a Route Tracker day (Hub `rt_proposals/{id}`, written
+> by Fleet Dashboard `propose_route_fix`). The card (`app/compass.js` + `live/rtfix-model.js`) lists each change as
+> was → will be with Compass's why; **Approve** opens `/routes/?rtfix=<id>` (Route Tracker re-reads the day and saves
+> it), **Reject** = `JAJB.decideRtProposal(id, 'declined')`. The card turns done once the doc leaves pending.
+> Test: `node tests/rtfix_test.mjs`.
 
 > **Live schedule (2026-10-06, Firebase only):** a finished build is **published** to a shared
 > Live board — Firestore `schedule_weeks/{weekStart}` (+ `data/summary`, `data/engine`, `log/*`).

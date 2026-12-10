@@ -11,6 +11,10 @@
 //                schedule_live_proposals id): drawn from the proposal doc; Apply re-checks it on the current board and
 //                makes it with the Live board's own edit + save (the proposal turns applied in that same save). Compass
 //                never changes the Live board itself.
+//   route-fix  — (2026-12-10, idea #ODP9PqRuK3Trm6ueT9LN) a fix to a Route Tracker day Compass proposed (payload.proposal
+//                = the Hub's rt_proposals id): drawn from the doc (live/rtfix-model.js); Approve opens Route Tracker
+//                (/routes/?rtfix=<id>), which re-reads the day and saves it; Reject marks it declined. The card turns
+//                done once the doc leaves pending, wherever it was decided.
 // Every question (ask, side chat, question form, plan) carries `screen`: what the person has on screen (lib/screen.js).
 // Firebase only (window.JAJB with agentCall). Shown to the owner, or logins with the Schedule Builder + apps.compass.
 import { getState, setState, toast } from './store.js';
@@ -20,6 +24,7 @@ import { agentTab } from './agent-tab.js';
 import { editRequest } from './solver-client.js';
 import { loadEngine, saveWeek, logLines } from './live/live-model.js';
 import { propSentence, propSides, propPlan, propRules } from './live/proposal-model.js';
+import { rtFixRows, rtFixDecided, rtFixUrl } from './live/rtfix-model.js';
 import { loadDriverIds } from './lib/driver-identity.js';
 import { readScreen } from './lib/screen.js';
 
@@ -164,6 +169,76 @@ async function applyLive(c, done) {
   }
 }
 
+// ---- route-fix cards ----
+const RTP = new Map();        // rt_proposals id -> {doc: undefined (loading) | null (gone) | {…}, un, cards: Map(card id -> card)}
+const rejecting = new Set();  // ids rejected from this page (that card turns dismissed, not done)
+const marked = new Set();     // card ids already marked done here
+const canRt = () => !!(window.JAJB && typeof window.JAJB.watchRtProposal === 'function'
+  && typeof window.JAJB.decideRtProposal === 'function');
+
+// the fix doc, watched once per id; a change redraws the card's box, and a decided fix marks its open cards done
+function rtOf(c) {
+  const id = propId(c);
+  if (!id || !canRt()) return null;
+  let e = RTP.get(id);
+  if (!e) {
+    e = { doc: undefined, un: null, cards: new Map() };
+    RTP.set(id, e);
+    e.un = window.JAJB.watchRtProposal(id, (d) => { e.doc = d; redrawRt(id); rtDone(id); });
+  }
+  if (c.id) e.cards.set(c.id, c);
+  return e.doc;
+}
+function rtDone(id) {
+  const e = RTP.get(id);
+  if (!e || !e.doc || e.doc.status === 'pending' || rejecting.has(id) || !window.AGENTCHAT) return;
+  for (const c of e.cards.values()) {
+    if (c.status !== 'open' || marked.has(c.id)) continue;
+    marked.add(c.id);
+    window.AGENTCHAT.card(c.id, 'done');
+  }
+}
+
+// why the card can't be approved (shown instead of the buttons), or ''
+function rtNote(c) {
+  if (!canRt()) return 'This page is older than that card — reload it.';
+  const p = rtOf(c);
+  return p === null ? 'That proposed fix is gone. Ask Compass again.' : rtFixDecided(p);
+}
+
+function rtBody(p) {
+  if (p === undefined) return '<div class="wr-card-why">Loading the fix…</div>';
+  if (!p) return '<div class="wr-card-why">This proposed fix can\'t be read.</div>';
+  const box = 'min-width:0;overflow-wrap:anywhere;border:1px solid rgba(127,127,127,.35);border-radius:8px;padding:6px 8px';
+  const rows = rtFixRows(p).map((r) => `<div style="${box};margin:6px 0">
+    <div>${r.what ? `${esc(r.what)} · ` : ''}<b>${esc(r.code)}</b>${r.code && r.driver ? ' · ' : ''}${esc(r.driver)}</div>
+    ${r.fields.map((f) => `<div style="font-size:13px"><span style="opacity:.7">${esc(f.label)}:</span> ${esc(f.was)} → <b>${esc(f.will)}</b></div>`).join('')}
+  </div>`).join('');
+  return `<div class="wr-card-why">Route Tracker · ${esc(fmtDay(p.date || ''))}</div>${rows}
+    ${p.why ? `<div style="${box}"><div style="font-size:11px;letter-spacing:.04em;text-transform:uppercase;opacity:.7">Why?</div>${esc(p.why)}</div>` : ''}`;
+}
+
+function redrawRt(id) {
+  const p = (RTP.get(id) || {}).doc;
+  for (const el of document.querySelectorAll('[data-rtfix]')) {
+    if (el.getAttribute('data-rtfix') !== id) continue;
+    el.innerHTML = rtBody(p);
+    const btns = el.closest('.wr-card') && el.closest('.wr-card').querySelector('.wr-card-b');
+    const note = btns ? rtNote({ payload: { proposal: id } }) : '';
+    if (btns && note) btns.outerHTML = `<div class="wr-muted">${esc(note)}</div>`;
+  }
+}
+
+// Approve: Route Tracker re-reads the day and saves the fix with its own edits (nothing is saved from here)
+function approveRt(c) {
+  const J = window.JAJB, id = propId(c);
+  if (!canRt() || !id) { toast('This page is older than that card — reload it.', 'err'); return; }
+  if (!J.has('routes') && !J.isOwner()) { toast('Only people with Route Tracker can approve this. Reject still works.', 'err'); return; }
+  const note = rtNote(c);
+  if (note) { toast(note, 'warn'); return; }
+  window.open(rtFixUrl(id), '_blank', 'noopener');
+}
+
 const fmtDay = (iso) => {
   try { return new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' }); }
   catch { return iso; }
@@ -219,19 +294,32 @@ export function mountCompass() {
       if (c.action === 'open-draft') return `<div class="wr-card-why">Week of ${fmtDay(p.week || '')} — review it on the Build page, then press Publish there.</div>`;
       if (c.action === 'day-off') return `<div class="wr-card-why"><b>${esc(p.driver)}</b> · ${fmtDay(p.date || '')}${p.note ? ` · ${esc(p.note)}` : ''}</div>`;
       if (c.action === 'live-change') return `<div data-prop="${esc(propId(c))}">${propBody(canProps() ? propOf(c) : null)}</div>`;
+      if (c.action === 'route-fix') return `<div data-rtfix="${esc(propId(c))}">${rtBody(canRt() ? rtOf(c) : null)}</div>`;
       return '';
     },
     cardButton: (c) => (c.action === 'open-draft' ? 'Open on the Build page' : c.action === 'day-off' ? 'Add the day off'
-      : c.action === 'live-change' ? 'Apply' : ''),
-    dismissButton: (c) => (c.action === 'live-change' ? 'Decline' : ''),
+      : c.action === 'live-change' ? 'Apply' : c.action === 'route-fix' ? 'Approve' : ''),
+    dismissButton: (c) => (c.action === 'live-change' ? 'Decline' : c.action === 'route-fix' ? 'Reject' : ''),
     // Decline: the proposal turns declined (nothing on the board changes); one already decided just closes
     onDismiss: async (c) => {
+      // Reject a route fix: nothing on Route Tracker changes; one already decided just closes
+      if (c.action === 'route-fix') {
+        const id = propId(c);
+        if (!canRt() || !id) return true;
+        rejecting.add(id);
+        try { await J.decideRtProposal(id, 'declined'); } catch (e) { rejecting.delete(id); throw e; }
+        return true;
+      }
       if (c.action !== 'live-change' || !canLive() || !canProps() || !propId(c)) return true;
       await J.decideScheduleProposal(propId(c), 'declined');
       return true;
     },
-    cardReadOnly: (c) => (c.action === 'live-change' ? propNote(c) : ''),
+    cardReadOnly: (c) => (c.action === 'live-change' ? propNote(c) : c.action === 'route-fix' ? rtNote(c) : ''),
     doneLabel: (c) => {
+      if (c.action === 'route-fix') {
+        const p = canRt() ? rtOf(c) : null;
+        return rtFixDecided(p) ? (p.status === 'applied' ? '✓ ' : '') + rtFixDecided(p) : c.status === 'dismissed' ? 'Rejected' : '';
+      }
       if (c.action !== 'live-change') return '';
       const p = canProps() ? propOf(c) : null;
       return decided(p) ? (p.status === 'applied' ? '✓ ' : '') + decided(p) : c.status === 'dismissed' ? 'Declined' : '';
@@ -239,6 +327,7 @@ export function mountCompass() {
     openCard: async (c, done, panel) => {
       const p = c.payload || {};
       if (c.action === 'live-change') { await applyLive(c, done); return true; }
+      if (c.action === 'route-fix') { approveRt(c); return true; }
       if (c.action === 'open-draft') {
         if (!canDrafts()) { toast('This page is older than that card — reload it.', 'err'); return true; }
         panel.close();
