@@ -14,7 +14,7 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { setState, setWizard, toast } from '../store.js';
 import { Banner, Spinner, Icon, download } from '../ui.js';
 import { liveRequest, warmup } from '../solver-client.js';
-import { canLive, liveWeeks, liveWeek, watchLiveWeek, watchLiveLog, watchActualHours, watchLiveNotes, saveLiveNote, watchLiveConfirms, saveLiveConfirm, watchLiveAttendance, watchLiveLate, saveLiveLate,
+import { canLive, liveWeeks, liveWeek, watchLiveWeek, watchLiveLog, watchActualHours, watchLiveNotes, saveLiveNote, watchLiveConfirms, saveLiveConfirm, liveCameIn, watchLiveAttendance, watchLiveLate, saveLiveLate,
   watchLiveSummary, canWatchSummary, canOffers, canTrades, activeListOnce, watchLocks, myUid, storeGet, canPushCortex, pushCortex, readCortexAgain } from '../api.js';
 import { useCortexWatch, cortexDays, CortexCard } from './cortex-check.js';
 import { aliasKey, cortexDates, pushAsk, dismiss as cxDismissOne, rosteredIndex, rosteredTip } from './cortex-check-model.js';
@@ -1437,12 +1437,22 @@ function Board() {
       const m = await run('apply', { day: p.day, role: p.role, from_name: p.fromName });
       if (!m.ok) toast(m.error.message, 'err');
     } else if (what === 'clear') {
-      // already on a dispatch report (2026-10-08): clearing here doesn't take it off their record
+      // already on a dispatch report: "came in after all" (2026-12-10, Lucas Brookover) takes it off everywhere -
+      // the report gets a correction, the Discipline points come off, the cloud clears the mark and puts the shift back
       const di = (R.current.data.summary.days || []).find((x) => x.day === p.day);
       const rec = di && att.find((r) => r.date === di.date && nameKey(r.name) === nameKey(p.name));
-      if (rec && rec.reportId && !window.confirm(`${p.name}'s ${rec.kind === 'ncns' ? 'no-call-no-show' : 'call-off'} on ${p.day} `
-        + 'already went out with the dispatch report, so it stays on their discipline record. Only the Discipline app '
-        + '(or Jose on the Driver Dashboard) can take it off.\n\nOK = clear the mark on the schedule anyway.')) return;
+      if (rec && rec.reportId && (rec.kind === 'callout' || rec.kind === 'ncns')) {
+        const what = rec.kind === 'ncns' ? 'no-call-no-show' : 'call-off';
+        if (!window.confirm(`${p.name}'s ${what} on ${p.day} already went out with the dispatch report.\n\n`
+          + `Did they come in and work? OK takes the ${what} off everywhere: the report gets a correction, the `
+          + `Discipline points come off, and the shift goes back on the schedule.`)) return;
+        try {
+          await liveCameIn(di.date, rec.name || p.name);
+          toast(`${p.name}: ${what} taken off — came in after all.`);
+          setCell(null);
+        } catch (e) { toast(`Couldn't take ${p.name}'s ${what} off: ` + (e.message || e), 'err'); }
+        return;
+      }
       const m = await run('clear_mark', p);
       if (!m.ok) { toast(m.error.message, 'err'); return; }
       if (p.restore) {

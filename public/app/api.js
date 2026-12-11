@@ -373,6 +373,10 @@ export const saveLiveLate = (weekISO, name, day, time) => window.JAJB.saveSchedu
 // Written only by the cloud; dispatch's own NCNS / call-offs get marked on the Live board.
 export const watchLiveAttendance = (weekISO, cb) => (onFirebase() && typeof window.JAJB.watchAttendance === 'function'
   ? window.JAJB.watchAttendance(weekISO, (l) => cb((l || []).filter((r) => r.week === weekISO))) : (cb([]), () => {}));
+// "Came in after all" (2026-12-10, Lucas Brookover): a call-off / no-show the dispatch report already carried
+// comes off everywhere (report correction, Discipline points off, the mark cleared and the shift put back).
+export const liveCameIn = (dateISO, name) => (onFirebase() && typeof window.JAJB.attendanceCameIn === 'function'
+  ? window.JAJB.attendanceCameIn(dateISO, name) : Promise.reject(new Error('Needs the Hub (jajb-ops.web.app)')));
 export function confirmsOnce(weekISO, ms = 6000) {
   if (!canConfirm()) return Promise.resolve({});
   return new Promise((resolve) => {

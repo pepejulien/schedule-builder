@@ -18,7 +18,7 @@
 // Every question (ask, side chat, question form, plan) carries `screen`: what the person has on screen (lib/screen.js).
 // Firebase only (window.JAJB with agentCall). Shown to the owner, or logins with the Schedule Builder + apps.compass.
 import { getState, setState, toast } from './store.js';
-import { canDrafts, saveTimeoff, liveWeeks, canLive, liveWeek } from './api.js';
+import { canDrafts, saveTimeoff, liveWeeks, canLive, liveWeek, liveCameIn } from './api.js';
 import { openHubDraft } from './hub-draft-ui.js';
 import { agentTab } from './agent-tab.js';
 import { editRequest } from './solver-client.js';
@@ -295,10 +295,14 @@ export function mountCompass() {
       if (c.action === 'day-off') return `<div class="wr-card-why"><b>${esc(p.driver)}</b> · ${fmtDay(p.date || '')}${p.note ? ` · ${esc(p.note)}` : ''}</div>`;
       if (c.action === 'live-change') return `<div data-prop="${esc(propId(c))}">${propBody(canProps() ? propOf(c) : null)}</div>`;
       if (c.action === 'route-fix') return `<div data-rtfix="${esc(propId(c))}">${rtBody(canRt() ? rtOf(c) : null)}</div>`;
+      // "came in after all" (2026-12-10): called off / no-show, then worked — one tap takes it off everywhere
+      if (c.action === 'came-in') return `<div class="wr-card-why"><b>${esc(p.driver)}</b> · ${fmtDay(p.date || '')} · came in and worked`
+        + ` — takes the call-off off the Live board, Route Tracker and the Discipline points; the dispatch report gets a correction.</div>`;
       return '';
     },
     cardButton: (c) => (c.action === 'open-draft' ? 'Open on the Build page' : c.action === 'day-off' ? 'Add the day off'
-      : c.action === 'live-change' ? 'Apply' : c.action === 'route-fix' ? 'Approve' : ''),
+      : c.action === 'live-change' ? 'Apply' : c.action === 'route-fix' ? 'Approve'
+      : c.action === 'came-in' ? 'Take the call-off off' : ''),
     dismissButton: (c) => (c.action === 'live-change' ? 'Decline' : c.action === 'route-fix' ? 'Reject' : ''),
     // Decline: the proposal turns declined (nothing on the board changes); one already decided just closes
     onDismiss: async (c) => {
@@ -333,6 +337,18 @@ export function mountCompass() {
         panel.close();
         const ok = await openHubDraft(String(p.week || ''));
         if (ok) await done(); else panel.open();
+        return true;
+      }
+      if (c.action === 'came-in') {
+        const date = String(p.date || ''), name = String(p.driver || '').trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !name) { toast('That card is missing the driver or the date.', 'err'); return true; }
+        if (date > todayISO()) { toast("That day hasn't happened yet — clear the call-off on the Live board instead.", 'err'); return true; }
+        try {
+          const r = await liveCameIn(date, name);
+          if (!r || !r.ok) { toast(`Not taken off: ${(r && r.why) || 'unknown'}`, 'err'); return true; }
+          toast(`${r.name || name}: taken off — came in after all${r.reported ? ' (the dispatch report has a correction)' : ''}.`);
+          await done();
+        } catch (e) { toast(`Not taken off: ${e.message || e}`, 'err'); }
         return true;
       }
       if (c.action === 'day-off') {
