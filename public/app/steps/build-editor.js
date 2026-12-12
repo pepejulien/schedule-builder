@@ -440,7 +440,16 @@ export function DayMenu({ d, info, r, busy, onClose, act }) {
           : html`<div class="lv-dayshifts"><${RuleNote} st=${opt.backup} first=${first} />
             <div class="row"><button class=${'slot-btn ' + opt.backup.status} disabled=${busy}
               onClick=${() => act('add', { name: d.name, day, role: 'backup', st: opt.backup })}>
-              + Backup ${day} <span class="muted">(${info.backup_filled}/${info.backup} filled${info.backup_filled >= info.backup ? ' — this one is extra' : ''})</span></button></div></div>`}` : ''}
+              + Backup ${day} <span class="muted">(${info.backup_filled}/${info.backup} filled${info.backup_filled >= info.backup ? ' — this one is extra' : ''})</span></button></div></div>`}
+        ${!opt || opt.error || !opt.duties ? '' : html`
+          <div class="dm-sec">Or dispatch</div>
+          <div class="dm-duty">
+            <span class="lv-sw" style=${`background:${SHIFT_COLORS.disp}`}>Dispatch</span>
+            ${opt.duties.dispatch && opt.duties.dispatch.status === 'blocked' ? html`<${RuleNote} st=${opt.duties.dispatch} first=${first} />` : html`
+              <button class="small" disabled=${busy}
+                onClick=${() => act('duty', { name: d.name, day, kind: 'dispatch', st: opt.duties.dispatch })}>Put on dispatch (${lim.dispatch_hours || 12}h)</button>
+              <${RuleNote} st=${opt.duties.dispatch} first=${first} />`}
+          </div>`}` : ''}
       ${busy ? html`<p class="muted" style="margin-top:10px"><${Spinner}/> Applying…</p>` : ''}
     </div>
   </div>`;
@@ -574,7 +583,9 @@ export function AddDriverCard({ r, busy, onDone }) {
   }, [open]);
   async function add() {
     setSaving(true); setErr('');
-    const m = await buildReq('add_driver', { name: name.trim(), ...(hire ? { hire_date: hire } : {}) });
+    // by_hand (2026-12-11, Jose adding Chris Smith + Wiley for dispatch): someone on the Excluded list
+    // joins this week only, as on the Live board; the list stays, so later builds still leave them out
+    const m = await buildReq('add_driver', { name: name.trim(), by_hand: true, ...(hire ? { hire_date: hire } : {}) });
     setSaving(false);
     if (!m.ok) { setErr(m.error.message); return; }
     const n = name.trim();
@@ -585,7 +596,8 @@ export function AddDriverCard({ r, busy, onDone }) {
   return html`<div class="be-adddrv">
     <b>Add a driver who isn't on this week</b>
     <p class="hint" style="margin:4px 0 8px">For someone missing from the availability file (a new hire, someone back).
-      They join with no shifts — then give them days like anyone else.</p>
+      Also someone on the Excluded list you need this week (a dispatcher): they join this week only.
+      They join with no shifts — then give them days like anyone else, dispatch included.</p>
     <div class="row" style="flex-wrap:wrap">
       <input type="text" list="be-active" placeholder=${list ? 'Pick or type a name' : 'Loading the active drivers…'} value=${name}
         onInput=${(e) => setName(e.target.value)} style="min-width:240px" />

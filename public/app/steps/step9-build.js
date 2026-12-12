@@ -803,6 +803,11 @@ export function Step9Build() {
     else if (what === 'wave') setWaver(p);
     else if (what === 'remove') run('apply', { day: p.day, role: p.role, from_name: p.fromName });
     else if (what === 'unduty') run('clear_duty', p);
+    else if (what === 'duty') {                  // dispatch from the Build page (2026-12-11), as on the Live board
+      const { st, ...payload } = p;
+      runConfirmed({ name: p.name, day: p.day, role: p.kind, unavReasons: st && st.status === 'unavail' ? st.reasons : null,
+        limits: st && st.limits }, setConfirm, setLimit, (flags) => run('set_duty', { ...payload, ...flags }));
+    }
     else if (what === 'role') {
       runAsking('set_role', p, { name: p.name, day: p.day, role: p.to }, setConfirm, setLimit, (m) => commitReport(m));
     } else if (what === 'add') {
