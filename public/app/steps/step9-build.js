@@ -19,6 +19,7 @@ import { AdvancedPanel } from './advanced-panel.js';
 import { buildFiles, trainingRows } from '../lib/week-inputs.js';
 import { buildReq, saveEngine, restoreEngine, runAsking, coverage, openSummary, CoverageCard, WeekGrid, DayMenu, PickDriver,
   TradeModal, AddDriverCard, CountsEditor } from './build-editor.js';
+import { DraftWeeks } from '../hub-draft-ui.js';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -844,7 +845,7 @@ export function Step9Build() {
     }
     setState({ engineStale: false });            // the engine holds this new build now
     setWizard({ build: { status: 'done', report: msg.report, xlsx: msg.xlsx, error: null }, trainerHistory });
-    saveEngine();                                // hand edits survive a reload from here on
+    saveEngine({ build: true });                 // hand edits survive a reload from here on; the Hub keeps the old draft
     // the week's training record: drives the rotation, and (on Firebase) is
     // the shared record other JAJB apps can read later
     try {
@@ -861,6 +862,7 @@ export function Step9Build() {
     const { nameProblems, config } = assembleFromWizard(wizard);
     const canBuild = nameProblems.length === 0 && Object.keys(config.waves).length > 0;
     return html`<div>
+      <${DraftWeeks}/>
       <div class="card buildcard">
         <div>
           <h2>Build ${weekLabel}</h2>
@@ -884,7 +886,7 @@ export function Step9Build() {
 
   if (b.status === 'error') {
     const e = b.error || {};
-    return html`<div class="card">
+    return html`<${DraftWeeks}/><div class="card">
       <h2>The build could not complete</h2>
       ${e.kind === 'noroutes' || (e.kind === 'config' && /'waves' must be a non-empty/.test(e.message || ''))
         ? html`<${Banner} kind="err">No route counts reached the build. Check <b>Routes & backups</b> (step 3) has counts,
@@ -916,9 +918,12 @@ export function Step9Build() {
   const edits = r.edits || [];
   const moving = editor && editor.view === 'table' ? editor : null;
 
+  const attempt = wizard.hubDraft && wizard.hubDraft.week === wizard.week.startISO && wizard.hubDraft.attempt;
+
   return html`<div>
+    <${DraftWeeks}/>
     <div class="card">
-      <h2>${weekLabel}</h2>
+      <h2>${weekLabel}${attempt ? html` <span class="drw-tag old">Earlier attempt (not the current draft)</span>` : ''}</h2>
       <${Banner} kind=${statusKind}>
         <b>${status}</b> — max consecutive run ${chk.max_consec} (cap 5),
         ${(chk.errors || []).length} error(s), ${(r.infeasible || []).length} unfilled slot warning(s).

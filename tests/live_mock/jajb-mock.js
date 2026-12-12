@@ -52,6 +52,19 @@
     return out;
   };
   let beforeNextSave = null, failNext = null;
+  // the Hub's saved drafts: jajb.js's conflict error, and keeping a replaced draft as an earlier attempt
+  const draftConflict = (cur) => {
+    const by = cur ? cur.meta.by : '';
+    const e = new Error(cur ? (by || 'Someone') + ' saved a newer draft of this week.' : "This week's draft was deleted.");
+    e.code = 'conflict'; e.by = by;
+    return e;
+  };
+  const keepAttempt = (week, cur, why) => {
+    const list = get('draftversions/' + week) || [];
+    const id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    list.push({ meta: { ...cur.meta, id, savedBy: name, savedAt: now(), why }, wizard: cur.wizard, engine: cur.engine });
+    put('draftversions/' + week, list);
+  };
 
   function weeks() { return get('weeks') || {}; }
   function writeWeek(week, w, by) {
@@ -248,25 +261,47 @@
     addIdea: async () => {},
     // saved drafts (schedule_drafts, 2026-11-28): localStorage 'jajbmock:drafts' {week: {meta, wizard, engine}}.
     // __mock.putDraft(week, {...}) plays the Compass agent saving one.
-    scheduleDrafts: async (n) => Object.values(get('drafts') || {}).map((d) => d.meta).sort((a, b) => (a.week < b.week ? 1 : -1)).slice(0, n || 12),
+    // Earlier attempts (2026-12-11, #2861): localStorage 'jajbmock:draftversions/{week}' [{meta (+ id, savedBy, savedAt,
+    // why), wizard, engine}] — a save with build: true and a restore keep the draft they replace, like jajb.js.
+    scheduleDrafts: async (n) => { const all = Object.values(get('drafts') || {}).map((d) => d.meta).sort((a, b) => (a.week < b.week ? 1 : -1));
+      return n ? all.slice(0, n) : all; },
     watchScheduleDraft: (week, cb) => listen('drafts/' + week, () => { const d = (get('drafts') || {})[week]; return d ? d.meta : null; }, cb),
     scheduleDraftData: async (week) => { await delay(LAT || 40); return (get('drafts') || {})[week] || null; },
     saveScheduleDraft: async (week, d) => {
       count('saveScheduleDraft');
+      if (d.build) count('saveScheduleDraft:build');
       await delay(LAT || 60);
       const all = get('drafts') || {};
       const rev = all[week] ? all[week].meta.rev : 0;
-      if (d.expectRev != null && rev !== d.expectRev) {
-        const by = all[week] ? all[week].meta.by : '';
-        const e = new Error(all[week] ? (by || 'Someone') + ' saved a newer draft of this week.' : "This week's draft was deleted.");
-        e.code = 'conflict'; e.by = by; throw e;
-      }
+      if (d.expectRev != null && rev !== d.expectRev) throw draftConflict(all[week]);
+      if (d.build && all[week]) keepAttempt(week, all[week], 'build');
       all[week] = { meta: { week, label: d.label || '', num: parseInt(d.num, 10) || 0, rev: rev + 1, by: name, at: now(),
         source: 'page', summary: d.summary || {}, note: d.note || '' }, wizard: d.wizard, engine: d.engine };
       put('drafts', all); fire();
       return rev + 1;
     },
-    deleteScheduleDraft: async (week) => { const all = get('drafts') || {}; delete all[week]; put('drafts', all); fire(); },
+    scheduleDraftVersions: async (week, n) => { await delay(LAT || 40);
+      return (get('draftversions/' + week) || []).map((v) => v.meta).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, n || 50); },
+    scheduleDraftVersion: async (week, id) => { await delay(LAT || 40);
+      const v = (get('draftversions/' + week) || []).find((x) => x.meta.id === id);
+      return v ? { meta: v.meta, wizard: v.wizard, engine: v.engine } : null; },
+    restoreScheduleDraftVersion: async (week, id, o) => {
+      count('restoreScheduleDraftVersion');
+      o = o || {};
+      await delay(LAT || 60);
+      const all = get('drafts') || {}, cur = all[week];
+      if (!cur || (o.expectRev != null && cur.meta.rev !== o.expectRev)) throw draftConflict(cur);
+      const v = (get('draftversions/' + week) || []).find((x) => x.meta.id === id);
+      if (!v) throw new Error("That earlier attempt isn't there any more.");
+      keepAttempt(week, cur, 'restore');
+      const a = v.meta, next = cur.meta.rev + 1;
+      all[week] = { meta: { week, label: a.label || '', num: a.num || 0, rev: next, by: name, at: now(), source: 'page',
+        summary: a.summary || {}, note: o.note != null ? o.note : a.note || '' }, wizard: v.wizard, engine: v.engine };
+      put('drafts', all); fire();
+      return next;
+    },
+    deleteScheduleDraft: async (week) => { const all = get('drafts') || {}; delete all[week]; put('drafts', all);
+      localStorage.removeItem(K + 'draftversions/' + week); fire(); },
     // Route Tracker's clock-outs: actual_hours/{week} from localStorage 'jajbmock:actual/{week}';
     // schedule_weeks/{week}[/data/summary|engine] like Firestore ({json, rev} for the data docs)
     watch: (path, cb) => listen(path, () => readPath(path), cb),
@@ -518,6 +553,8 @@
       failApplyNext: (text) => { failApply = text || 'The Live schedule said no.'; },
       get,
       putDraft: (week, d) => { const all = get('drafts') || {}; all[week] = d; put('drafts', all); fire(); },
+      // an earlier attempt as jajb.js keeps it: v = {meta {id, rev, by, at, source, summary, note, savedBy, savedAt, why}, wizard, engine}
+      putDraftVersion: (week, v) => { const list = get('draftversions/' + week) || []; list.push(v); put('draftversions/' + week, list); fire(); },
       reset: () => { Object.keys(localStorage).filter((k) => k.startsWith(K)).forEach((k) => localStorage.removeItem(k)); },
     },
   };

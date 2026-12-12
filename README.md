@@ -20,6 +20,18 @@
 > same config, identical week. **Compass**, the Hub's scheduling agent, uses it: its chat is the Hub's shared
 > `/agent-chat/` panel (`app/compass.js`), it builds and fixes the week as a draft, and a person publishes. Nothing in
 > the cloud can publish. Tests: the existing suites + JAJB-Hub `schedule-functions/tests/emu_jobs.test.mjs`.
+> **Weeks and earlier attempts on the Build tab (2026-12-11, #2861, Firebase only):** a full build (the Build button,
+> Rebuild with changes / 6-day rules) saves with `build: true` (`saveEngine({build: true})` → `saveToHub`), so the Hub keeps
+> the draft it replaces in `schedule_drafts/{week}/versions`; hand edits and normal saves keep none. The Build tab's
+> **week card** (`hub-draft-ui.js DraftWeeks`, pure part `lib/draft-weeks.js`): ‹ › to the week before / after with a
+> draft, **Weeks with a draft** (every week, future included — `scheduleDrafts()`), and the open week's **Earlier
+> attempts** (`scheduleDraftVersions`: who/when, note, routes filled/open, why it was replaced). **Look at it** opens one
+> (`scheduleDraftVersion`), marked "Earlier attempt (not the current draft)" (`wizard.hubDraft.attempt`, never packed into
+> the Hub doc); hand edits to it only mark it changed until **Save as the current draft**. **Use this one** asks, then
+> `restoreScheduleDraftVersion(week, id, {expectRev})` (the current draft is kept as an attempt) and, for an edited one,
+> a normal save on top. A rev clash changes nothing and says who saved. Leaving a build with unsaved work asks first
+> (`okToLeave`). An agent tab may look but not restore. Nothing here publishes. Test: `node tests/draft_weeks_test.mjs`;
+> the mock (`tests/live_mock/jajb-mock.js`) has the four functions and `__mock.putDraftVersion`.
 > **Route-fix cards (2026-12-10):** Compass may propose a fix to a Route Tracker day (Hub `rt_proposals/{id}`, written
 > by Fleet Dashboard `propose_route_fix`). The card (`app/compass.js` + `live/rtfix-model.js`) lists each change as
 > was → will be with Compass's why; **Approve** opens `/routes/?rtfix=<id>` (Route Tracker re-reads the day and saves

@@ -24,7 +24,7 @@ export const onFirebase = () => typeof window !== 'undefined' && !!window.JAJB;
 // didn't save or open; jajb.js's own check still answers 'conflict' when the Hub holds a newer one.
 const AGENT_READS = new Set(['ready', 'user', 'me', 'onMe', 'has', 'isOwner', 'waitMe', 'watch',
   'scheduleGet', 'scheduleWeeks', 'scheduleWeekData', 'scheduleTraining', 'driverBoardData',
-  'scheduleDrafts', 'scheduleDraftData', 'cortexMismatches']);
+  'scheduleDrafts', 'scheduleDraftData', 'scheduleDraftVersions', 'scheduleDraftVersion', 'cortexMismatches']);
 const AGENT_WRITES = {
   schedulePut: (name) => ['standing', 'aliases', 'drivers'].includes(name),
   saveScheduleTraining: () => true,
@@ -356,6 +356,13 @@ export const watchDraft = (weekISO, cb) => (canDrafts() ? window.JAJB.watchSched
 export const draftData = (weekISO) => window.JAJB.scheduleDraftData(weekISO);
 export const saveDraftHub = (weekISO, d) => window.JAJB.saveScheduleDraft(weekISO, d);
 export const deleteDraftHub = (weekISO) => window.JAJB.deleteScheduleDraft(weekISO);
+// Earlier build attempts (2026-12-11, #2861): a full build (saveScheduleDraft {build: true}) or a restore keeps the
+// draft it replaces in schedule_drafts/{week}/versions. Restoring keeps the current one as an attempt first; it
+// never publishes. An agent tab may look (reads) but not restore (default-deny above).
+export const canAttempts = () => canDrafts() && typeof window.JAJB.scheduleDraftVersions === 'function';
+export const listDraftVersions = (weekISO, n) => window.JAJB.scheduleDraftVersions(weekISO, n);
+export const draftVersion = (weekISO, id) => window.JAJB.scheduleDraftVersion(weekISO, id);
+export const restoreDraftVersion = (weekISO, id, o) => window.JAJB.restoreScheduleDraftVersion(weekISO, id, o);
 
 export const watchLiveNotes = (weekISO, cb) => (window.JAJB.watchScheduleNotes
   ? window.JAJB.watchScheduleNotes(weekISO, cb) : (cb({}), () => {}));

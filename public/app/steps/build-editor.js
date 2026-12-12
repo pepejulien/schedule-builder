@@ -57,11 +57,12 @@ export async function buildReq(op, payload) {
   if (!m.ok && m.error && m.error.kind === 'no_state' && await restoreEngine()) m = await editRequest(op, payload);
   return m;
 }
-export async function saveEngine() {
+// build = a fresh full build (not a hand edit): the Hub keeps the draft it replaces as an earlier attempt
+export async function saveEngine({ build = false } = {}) {
   const ex = await editRequest('export_state', {});
   if (ex.ok) {
     setWizard((w) => ({ build: { ...w.build, engine: ex.data.state } }));
-    saveToHub();                                 // and to the Hub (schedule_drafts), so it opens on any device
+    saveToHub({ build });                        // and to the Hub (schedule_drafts), so it opens on any device
   }
 }
 

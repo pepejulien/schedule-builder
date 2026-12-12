@@ -49,14 +49,15 @@ function fakeJAJB() {
   const J = { ready: Promise.resolve(), user: () => ({ uid: 'u1', email: 'jose@example.com' }), me: () => ({ name: 'Jose' }),
     has: () => true, waitMe: () => Promise.resolve(), isOwner: () => true, onMe: rec('onMe', undefined),
     watch: rec('watch', () => {}), ideaNudges: rec('ideaNudges', () => {}) };
-  for (const n of ['scheduleGet', 'scheduleWeeks', 'scheduleWeekData', 'scheduleTraining', 'driverBoardData']) J[n] = rec(n);
+  for (const n of ['scheduleGet', 'scheduleWeeks', 'scheduleWeekData', 'scheduleTraining', 'driverBoardData',
+    'scheduleDraftVersions', 'scheduleDraftVersion']) J[n] = rec(n);
   for (const n of ['watchScheduleWeek', 'watchScheduleLog', 'watchScheduleNotes', 'watchScheduleTimeoff', 'watchScheduleLocks',
     'watchScheduleOffers', 'watchTimeoffReviews', 'watchBlockedDays']) J[n] = rec(n, () => {});
   for (const n of ['schedulePut', 'saveScheduleTraining', 'saveScheduleWeek', 'deleteScheduleWeek', 'saveScheduleNote',
     'saveScheduleConfirm', 'saveScheduleLate', 'saveScheduleTimeoff', 'deleteScheduleTimeoff', 'saveScheduleLock',
     'deleteScheduleLock', 'blockDay', 'unblockDay', 'saveScheduleOffer', 'closeScheduleOffer', 'editScheduleOffer',
     'deleteScheduleOffer', 'decideCounter', 'decideTimeoffReview', 'offerPreview', 'signOut', 'sendApp', 'hubAgent',
-    'someWriteAddedLater']) J[n] = rec(n);
+    'restoreScheduleDraftVersion', 'someWriteAddedLater']) J[n] = rec(n);
   // the Hub's saved drafts, with jajb.js's own rev check (expectRev null = replace whatever is there)
   J.drafts = {};
   J.scheduleDraftData = async (week) => { calls.push('scheduleDraftData'); return J.drafts[week] || null; };
@@ -116,7 +117,9 @@ const writes = {
   prefsCsv: () => api.storeText('standing/prefs.csv', 'x'),
   importSettings: () => api.importSettings({ kind: 'jajb-schedule-settings', standing: { exclude: [] } }),
   logout: () => api.logout(),
+  restoreAttempt: () => api.restoreDraftVersion(W, 'v1', { expectRev: 2 }),
   // around api.js, straight to the bundle
+  directRestore: () => window.JAJB.restoreScheduleDraftVersion(W, 'v1', {}),
   directPublish: () => window.JAJB.saveScheduleWeek(W, { publish: true }),
   directDayOff: () => window.JAJB.saveScheduleTimeoff(W, 'Ann Lee', '2026-12-08', ''),
   directPut: () => window.JAJB.schedulePut('prefs', { text: 'x' }),
@@ -143,6 +146,8 @@ if (agent) {
   ok('nothing published', !calls.includes('saveScheduleWeek') && !calls.includes('deleteScheduleWeek'), calls.join(','));
   ok('reads work', (await api.liveWeeks(5)) === 'scheduleWeeks' && (await api.liveWeek(W)) === 'scheduleWeekData'
     && typeof api.watchLiveWeek(W, () => {}) === 'function' && api.whoAmI() === 'Jose');
+  ok('earlier attempts read (look only)', (await api.listDraftVersions(W)) === 'scheduleDraftVersions'
+    && (await api.draftVersion(W, 'v1')) === 'scheduleDraftVersion' && api.canAttempts());
   ok('Live board still shows', api.canLive() && api.onFirebase());
   ok('no offers to post, no counters, no lock buttons', !api.canOffers() && !api.canEditOffers() && !api.canDecideCounter() && !api.canEditLocks());
   ok('locks still read for the build', api.canLocks());
