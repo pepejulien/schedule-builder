@@ -222,7 +222,8 @@ pre.log { background: #1d1d1f; color: #e6e6ea; padding: 14px; border-radius: 12p
 @media (max-width: 1000px) {
   .sidebar { display: none; }
   .topbar { padding: 14px 18px; }
-  main { padding: 20px 18px 40px; }
+  /* bottom: clear the Hub's fixed Spark/Home pills and the red Amazon 14-day bar (Misty 2026-12-12) */
+  main { padding: 20px 18px calc(170px + env(safe-area-inset-bottom, 0px)); }
   .msteps { display: flex; gap: 6px; overflow-x: auto; padding: 10px 18px 0; }
   .mstep { white-space: nowrap; font-size: 12.5px; padding: 6px 12px; border-radius: 999px; }
   .mstep.on { background: var(--navy); color: #fff; border-color: var(--navy); }
@@ -752,6 +753,10 @@ html.jajb-dark button.cx-count, html.jajb-dark .cx-says b { color: #f0b860; }
 .dv-grid .dv-check { padding-top: 8px; }
 .dv-note { width: 100%; max-width: 460px; }
 .dv-btns { margin-top: 16px; }
+/* Save is the main action: green fill, white text, in light and in the Hub's dark skin (Misty 2026-12-12: on her phone
+   the dark skin drew it dark-on-dark, so only Cancel showed) — same as Approve on the Requests tab */
+.dv-btns button.primary, html.jajb-dark .dv-btns button.primary { background: #1f8a4c !important; color: #fff !important; border-color: #1f8a4c !important; box-shadow: none; }
+.dv-btns button.primary:hover { background: #17713d !important; }
 .dv-last { margin-top: 8px; }
 .dv-add { margin-top: 14px; }
 .dv-add input { flex: 0 1 220px; }
