@@ -101,6 +101,10 @@ button {
 button:hover { background: #f2f2f5; }
 button.primary { background: var(--navy); color: #fff; border-color: var(--navy); box-shadow: 0 1px 3px rgba(36,55,98,.25); }
 button.primary:hover { background: var(--navy-h); }
+/* the Hub's dark skin: every confirm/Save is solid green with white text (Misty 2026-12-12: on her phone the skin's
+   pill came out dark-on-dark). 5.4:1 contrast. Light mode keeps the rule above. */
+html.jajb-dark button.primary { background: #1b7a43 !important; background-image: none !important; color: #fff !important; border-color: #1b7a43 !important; box-shadow: none !important; }
+html.jajb-dark button.primary:hover { background: #156336 !important; }
 button.accent { background: var(--orange); color: #fff; border-color: var(--orange); box-shadow: 0 1px 3px rgba(223,115,50,.3); }
 button.accent:hover { filter: brightness(.94); }
 button.big-btn { padding: 12px 22px; font-size: 15px; }
@@ -539,6 +543,9 @@ table.lv-grid { font-size: 12.5px; }
 .lv-sw { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 11.5px; }
 .lv-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; }
 .lv-radio { margin: 6px 0; align-items: flex-start; }
+/* a phone (Misty 2026-12-12): the label text wraps beside its radio, never drops under it */
+label.lv-radio { flex-wrap: nowrap; }
+label.lv-radio > span { flex: 1; min-width: 0; }
 .lv-log { list-style: none; padding: 0; margin: 8px 0 0; }
 .lv-log li { padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .lv-log li.k-publish { color: var(--navy); }
