@@ -1016,6 +1016,9 @@ button.rq-cell.sel { outline: 2px solid var(--navy); outline-offset: -1px; }
 .rq-x-space { width: 34px; flex: none; }
 button.rq-answered { display: block; margin: 14px 0 4px; }
 @media (max-width: 600px) { .rq-revbtns { flex-basis: 100%; } }
+/* Approve is the main action: green fill, white text, in light and in the Hub's dark skin (2026-12-12) */
+.rq-revbtns button.primary, html.jajb-dark .rq-revbtns button.primary { background: #1f8a4c !important; color: #fff !important; border-color: #1f8a4c !important; box-shadow: none; }
+.rq-revbtns button.primary:hover { background: #17713d !important; }
 /* blocked days ("blackout") + the "Off counts" chips (2026-10-19) */
 .rq-chip.blocked { background: #2c2f36; color: #fff; }
 .rq-chip.weekly, .rq-chip.both { background: #dde5ef; color: #34506e; }
