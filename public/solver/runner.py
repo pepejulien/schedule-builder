@@ -84,7 +84,7 @@ ONE = datetime.timedelta(days=1)
 # board downloads on demand instead).
 def _new_state(write=True, live=False):
     return {'cfg': None, 'res': None, 'edits': [], 'undo': [],
-            'ovr_unav': set(), 'ovr_policy': set(), 'ovr_limits': set(),
+            'ovr_unav': set(), 'ovr_policy': set(), 'ovr_limits': set(), 'ovr_7day': set(),
             'marks': {}, 'rt': {}, 'rt_off': set(), 'write': write, 'live': live}
 
 
@@ -1016,7 +1016,15 @@ def _assess(res, dr, day, role):
                 limits.append(f"6-day: would work {n7} days in 7 ({span}; usual max {_max7d(res)})")
             else:
                 blocks.append(f"would work {n7} days in 7 ({span}; max {_max7d(res) + 1})")
-        blocks += _hour_limits(res, dr, day, role)
+        hl = _hour_limits(res, dr, day, role)
+        if _STATE.get("_last_resort"):
+            # (Jose 2026-12-12: "someone over 60 is the last resort but ultimately we need to cover the routes
+            # so we need to roster them and dispatch will have to bring them early") only a backup put on a
+            # route nobody else can take (roster_apply pick last_resort): over 60 h in 7 days is a flagged
+            # override; 12 h in a day stays a block
+            limits += [x + " - last resort: bring them back early" for x in hl if " in 7 days " in x]
+            hl = [x for x in hl if " in 7 days " not in x]
+        blocks += hl
 
     # total worked-days caps
     tot = (_pdays(dr) + len(dr["bk"]) + len(dr["extra"]) + len(dr["meet"])
@@ -1115,6 +1123,8 @@ def _note_override(dr, day, status, reasons):
     lim = pend[1] if pend and pend[0] == n else []
     if lim:
         _STATE["ovr_limits"].add(n)
+        if any("last resort" in x for x in lim):
+            _STATE.setdefault("ovr_7day", set()).add(n)
     if status == "unavail":
         _STATE["ovr_unav"].add((n, day))
     if status in ("unavail", "warn") or (status == "confirm" and len(reasons or []) > len(lim)):
@@ -1184,7 +1194,9 @@ def _verify(res):
                 keep.append(f"HOURS-DAY: {dr['name']} {hrs[dt]}h on {dt:%a %m/%d} (max {MAX_DAY_H}h)")
         tot, s0 = _max7(hrs, week)
         if tot > MAX_7DAY_H:
-            keep.append(f"HOURS-7DAY: {dr['name']} {tot}h in 7 days from {s0:%a %m/%d} (max {MAX_7DAY_H}h)")
+            e7 = f"HOURS-7DAY: {dr['name']} {tot}h in 7 days from {s0:%a %m/%d} (max {MAX_7DAY_H}h)"
+            # a last-resort route (2026-12-12): an acknowledged override - dispatch brings them back early
+            (ovr if norm(dr["name"]) in _STATE.get("ovr_7day", set()) else keep).append(e7)
     chk["errors"] = keep
     chk["overridden"] = ovr
     return chk
@@ -1275,6 +1287,7 @@ def _snapshot(res):
         ovr_unav=set(_STATE["ovr_unav"]),
         ovr_policy=set(_STATE["ovr_policy"]),
         ovr_limits=set(_STATE.get("ovr_limits", set())),
+        ovr_7day=set(_STATE.get("ovr_7day", set())),
         marks=copy.deepcopy(_STATE["marks"]),
         n=len(res.roster),                       # add_driver: undo takes the new row off again
     )
@@ -1303,6 +1316,7 @@ def _restore(res, snap):
     _STATE["ovr_policy"] = snap["ovr_policy"]
     _STATE["marks"] = snap.get("marks", {})
     _STATE["ovr_limits"] = snap.get("ovr_limits", set())
+    _STATE["ovr_7day"] = snap.get("ovr_7day", set())
     for k, x in (snap.get("rtx") or {}).items():          # sync_actual's add, as it was in that snapshot
         if k in (_STATE.get("rt") or {}):
             if isinstance(x, dict):                       # a route->backup: its count changes there
@@ -2510,7 +2524,11 @@ def roster_apply(payload_json):
                 if kind in ("backup", "six"):
                     _STATE["edits"].append(_ra_to_backup(res, day, name))
                 elif kind == "route":
-                    _STATE["edits"].append(_ra_to_route(res, day, name, p))
+                    _STATE["_last_resort"] = bool((pk or {}).get("last_resort"))
+                    try:
+                        _STATE["edits"].append(_ra_to_route(res, day, name, p))
+                    finally:
+                        _STATE.pop("_last_resort", None)
                 else:
                     raise ValueError("unknown change")
                 r["ok"] = any_ok = True
@@ -2900,6 +2918,7 @@ def export_state(payload_json):  # noqa: ARG001
                   ovr_unav=[list(x) for x in sorted(_STATE["ovr_unav"])],
                   ovr_policy=sorted(_STATE["ovr_policy"]),
                   ovr_limits=sorted(_STATE.get("ovr_limits", set())),
+                  ovr_7day=sorted(_STATE.get("ovr_7day", set())),
                   marks=_STATE["marks"],
                   rt=_enc(_STATE.get("rt") or {}), rt_off=_enc(_STATE.get("rt_off") or set()))
         return json.dumps(dict(ok=True, state=json.dumps(st, separators=(",", ":"))))
@@ -2961,6 +2980,7 @@ def load_state(payload_json):
                       ovr_unav={tuple(x) for x in st.get("ovr_unav", [])},
                       ovr_policy=set(st.get("ovr_policy", [])),
                       ovr_limits=set(st.get("ovr_limits", [])),
+                      ovr_7day=set(st.get("ovr_7day", [])),
                       marks=st.get("marks") or {},
                       # what sync_actual added / what a human took off since (Jose 2026-10-08)
                       rt=_dec(st["rt"]) if st.get("rt") else {},

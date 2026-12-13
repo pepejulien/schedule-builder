@@ -239,5 +239,41 @@ for hlen, want_six in ((8.0, False), (11.0, True)):
 for k, v in keep.items():
     dr[k] = v
 
+
+# (Jose 2026-12-12) last resort: a backup over 60 h in 7 days still takes a route when the pick says so;
+# without it the 60 h line stays a block. The 60 h line is lowered here so any route crosses it.
+keep60 = runner.MAX_7DAY_H
+runner.MAX_7DAY_H = 5
+bkn, only60 = None, False
+for d_ in [d for d in runner._STATE['res'].roster]:
+    for day_ in runner._STATE['res'].DAYS:
+        if day_ not in d_['bk']:
+            continue
+        r = J(runner.roster_apply, {'day': day_, 'picks': [{'kind': 'route', 'name': d_['name']}], 'today': TODAY})
+        w = r['roster_results'][0].get('why') or ''
+        if not r['roster_results'][0]['ok'] and ' in 7 days ' in w and 'in a row' not in w and 'days in 7' not in w and 'already at' not in w:
+            bkn, D, only60 = d_['name'], day_, True
+            break
+        if r['roster_results'][0]['ok']:
+            J(runner.undo_last)
+    if bkn:
+        break
+runner.MAX_7DAY_H = keep60
+ok(bkn is not None, 'a backup whose only block is the 7-day hours: ' + str(bkn))
+if bkn:
+    keep60 = runner.MAX_7DAY_H
+    runner.MAX_7DAY_H = 5
+    try:
+        ok(only60, 'over 60: refused without last_resort')
+        r = J(runner.roster_apply, {'day': D, 'picks': [{'kind': 'route', 'name': bkn, 'last_resort': True}], 'today': TODAY})
+        ok(r['roster_results'][0]['ok'], 'over 60 with last_resort: on the route ' + str(r['roster_results'][0].get('why')))
+        errs = (r.get('verify') or r.get('check') or {})
+
+        ok(runner.norm(bkn) in runner._STATE.get("ovr_7day", set()), "remembered as an acknowledged override")
+        chk = runner._verify(runner._STATE['res'])
+        ok(not any(e.startswith('HOURS-7DAY: ' + bkn) for e in chk['errors']) and any(e.startswith('HOURS-7DAY: ' + bkn) for e in chk['overridden']), 'the verifier lists it as overridden, not an error')
+        J(runner.undo_last)
+    finally:
+        runner.MAX_7DAY_H = keep60
 print('\nFAILED: ' + '; '.join(fails) if fails else '\nall ok')
 sys.exit(1 if fails else 0)
