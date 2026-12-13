@@ -1,7 +1,8 @@
 // Compass's Live-change cards (2026-11-30, card #3587): public/app/live/proposal-model.js — the card's sentence and
 // Old | New, the "board changed since" check and the Live board edit each kind makes, and the rule check.
 //   node tests/live_change_test.mjs
-import { propSentence, propSides, propPlan, propRules, dayLabel } from '../public/app/live/proposal-model.js';
+import { propSentence, propSides, propPlan, propRules, dayLabel, isBatch, batchTotal, batchItem, batchDecide, BATCH_STALE }
+  from '../public/app/live/proposal-model.js';
 
 let pass = 0, fail = 0;
 const fails = [];
@@ -95,6 +96,53 @@ eq('6 in 7 / overtime: a confirm', propRules(opts({ status: 'confirm', reasons: 
   { breaks: ['6-day: would work 6 days in 7'], flags: { confirm_limits: true } });
 eq('day off: a confirm', propRules(opts(null, { status: 'unavail', reasons: ['asked for the day off'], limits: [] }), 'Wed', 'backup').flags, { confirm_unavailable: true });
 eq('12h / 60h / rest: blocked', propRules(opts({ status: 'blocked', reasons: ['over 60h in 7 days'], limits: [] }), 'Wed', 'road'), { blocked: ['over 60h in 7 days'] });
+
+// 2026-12-12 (idea #jw6q0pWLxfDgaegLQGUl): several changes on ONE card — the twin of Fleet Dashboard's
+// compass_tools.live_batch_decide (tests/test_compass_live_proposals.py class Batch), on the same made-up week
+{
+  const sw = (day, date) => ({ date, day, kind: 'swap', wave: '10:45 AM', before: { driver: 'Amy Alpha', cell: '10:45 AM', role: 'road' },
+    after: { driver: 'Ben Bravo', role: 'road' }, warnings: [], was: { 'Amy Alpha': '10:45 AM', 'Ben Bravo': '' },
+    will: { 'Amy Alpha': '', 'Ben Bravo': '10:45 AM' } });
+  const addDee = { date: '2026-12-03', day: 'Thu', kind: 'add', wave: '11:05 AM', before: { driver: 'Dee Delta', cell: '' },
+    after: { driver: 'Dee Delta', role: 'road' }, warnings: [], was: { 'Dee Delta': '' }, will: { 'Dee Delta': '11:05 AM' } };
+  const doc = { week: W, kind: 'batch', items: [{ ...sw('Wed', '2026-12-02'), warnings: ['Ben Bravo: 7th day in a row'] },
+    { ...sw('Thu', '2026-12-03'), warnings: ['Ben Bravo: 7th day in a row'] }, addDee], status: 'pending' };
+  const board = () => ({ 'Amy Alpha': { Wed: '10:45 AM', Thu: '10:45 AM' }, 'Ben Bravo': {}, 'Dee Delta': {} });
+  const st = (out) => out.rows.map((x) => x.status);
+
+  ok('isBatch', isBatch(doc) && !isBatch(swap) && !isBatch({ kind: 'batch' }), 'batch with items only');
+  eq('total from the items', batchTotal(doc), '3 changes, 2 with warnings');
+  eq('total: Compass\'s own sentence first', batchTotal({ ...doc, sentence: '3 changes, 1 with warnings' }), '3 changes, 1 with warnings');
+  eq('total: none warned', batchTotal({ items: [addDee, addDee] }), '2 changes, no warnings');
+  eq('a row reads as a single proposal', propSentence(batchItem(doc, 0)), 'Wed 12/2 10:45: drop Amy Alpha, give to Ben Bravo');
+  eq('a row carries the week', batchItem(doc, 2).week, W);
+  eq('a row plans as a single proposal', propPlan(batchItem(doc, 0), { drivers: [{ name: 'Amy Alpha', cells: { Wed: '10:45 AM' } },
+    { name: 'Ben Bravo', cells: {} }] }).payload, { day: 'Wed', role: 'road', from_name: 'Amy Alpha', to_name: 'Ben Bravo' });
+
+  const all = batchDecide(doc, board());
+  eq('every row applies on an unchanged board', st(all), ['applied', 'applied', 'applied']);
+  eq('… Ben takes both days', all.board['Ben Bravo'], { Wed: '10:45 AM', Thu: '10:45 AM' });
+  eq('… Amy has none left', all.board['Amy Alpha'], {});
+
+  const b = board(); b['Amy Alpha'].Thu = '11:05 AM';                // someone moved Amy's Thursday meanwhile
+  const stale = batchDecide(doc, b);
+  eq('a stale row is skipped, the rest still go', stale.rows, [{ n: 1, status: 'applied' },
+    { n: 2, status: 'stale', why: 'changed since — ask Compass again' }, { n: 3, status: 'applied' }]);
+  eq('… Ben gets Wed only', stale.board['Ben Bravo'], { Wed: '10:45 AM' });
+  eq('… Dee is added', stale.board['Dee Delta'], { Thu: '11:05 AM' });
+  eq('… the stale one left as it is', stale.board['Amy Alpha'], { Thu: '11:05 AM' });
+  eq('stale says so', BATCH_STALE, 'changed since — ask Compass again');
+
+  const un = batchDecide(doc, board(), [0, 2]);
+  eq('an unticked row is left out', st(un), ['applied', 'left out', 'applied']);
+  eq('… her Thursday stays', un.board['Amy Alpha'], { Thu: '10:45 AM' });
+
+  const needs = { ...doc, items: [doc.items[0], { date: '2026-12-02', day: 'Wed', kind: 'to_backup', wave: '10:45 AM',
+    before: { driver: 'Ben Bravo', cell: '10:45 AM', role: 'road' }, after: { driver: 'Ben Bravo', role: 'backup' },
+    warnings: [], was: { 'Ben Bravo': '10:45 AM' }, will: { 'Ben Bravo': '10:45 AM Backup' } }] };
+  eq('a row that needed an unticked one is stale', st(batchDecide(needs, board(), new Set([1]))), ['left out', 'stale']);
+  eq('names fold like the Python (case, spaces)', st(batchDecide({ items: [addDee] }, { 'dee  DELTA': {} })), ['applied']);
+}
 
 console.log(`live-change: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.error('  FAIL ' + f); process.exit(1); }

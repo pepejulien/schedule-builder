@@ -124,6 +124,51 @@ export function propPlan(p, report, ids) {
   return { stale: 'Compass sent a change this page doesn\'t know. Ask Compass again.' };
 }
 
+// ---- several changes on ONE card (2026-12-12, idea #jw6q0pWLxfDgaegLQGUl) ----
+// kind 'batch': {week, items: [a single proposal's shape (date, day, kind, wave, before, after, warnings, sentence)
+// + was / will = each touched driver's cell that day before / after it], sentence: '8 changes, 3 with warnings',
+// status, results: {<item>: {status: applied|stale|left out, why?}}} (Fleet Dashboard compass_tools.propose_live_changes)
+export const BATCH_STALE = 'changed since — ask Compass again';
+export const isBatch = (p) => !!p && p.kind === 'batch' && Array.isArray(p.items);
+export function batchTotal(p) {
+  if (p && p.sentence) return String(p.sentence);
+  const items = (p && p.items) || [], warned = items.filter((x) => ((x && x.warnings) || []).length).length;
+  return `${items.length} changes` + (warned ? `, ${warned} with warnings` : ', no warnings');
+}
+// one row as a single proposal, so propSentence / propSides / propPlan work on it unchanged
+export const batchItem = (p, i) => ({ ...p.items[i], week: p.week });
+
+// The JS twin of compass_tools.live_batch_decide — the contract Apply follows. board = {driver: {day: cell}} re-read
+// just before saving; ticked = the item numbers (0-based) still ticked (null = all). In order: unticked → left out; a
+// touched driver whose cell that day isn't the row's `was` → stale (the rest still go); else applied, and its `will`
+// goes onto the board the next row is checked against. -> {rows: [{n, status, why?}], board: after}
+export function batchDecide(doc, board, ticked = null) {
+  const on = ticked == null ? null : new Set(ticked);
+  const nameKey = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const cur = {};
+  for (const [k, v] of Object.entries(board || {})) cur[k] = { ...(v || {}) };
+  const keys = {};
+  for (const k of Object.keys(cur)) keys[nameKey(k)] = k;
+  const key = (name) => (nameKey(name) in keys ? keys[nameKey(name)] : name);
+  const rows = [];
+  ((doc && doc.items) || []).forEach((it, i) => {
+    const n = i + 1, day = it.day;
+    if (on && !on.has(i)) { rows.push({ n, status: 'left out' }); return; }
+    if (Object.entries(it.was || {}).some(([nm, w]) => String(((cur[key(nm)] || {})[day]) || '') !== String(w || ''))) {
+      rows.push({ n, status: 'stale', why: BATCH_STALE });
+      return;
+    }
+    for (const [nm, cell] of Object.entries(it.will || {})) {
+      const k = key(nm);
+      if (!(nameKey(nm) in keys)) keys[nameKey(nm)] = k;
+      const cells = cur[k] || (cur[k] = {});
+      if (cell) cells[day] = cell; else delete cells[day];
+    }
+    rows.push({ n, status: 'applied' });
+  });
+  return { rows, board: cur };
+}
+
 // The rules on the current board for the driver taking the shift: add_options' day entry ->
 // {blocked: [why]} (a compliance rule: can't be done at all) | {breaks: [why], flags} (a pop-up first) | {breaks: []}
 export function propRules(opts, day, role) {
