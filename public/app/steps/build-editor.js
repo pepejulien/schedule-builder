@@ -10,7 +10,7 @@ import { useState, useEffect } from 'preact/hooks';
 import { getState, setState, setWizard, toast } from '../store.js';
 import { Banner, Spinner } from '../ui.js';
 import { editRequest } from '../solver-client.js';
-import { cellInfo, SHIFT_COLORS, WAVE_COLORS } from '../live/live-model.js';
+import { cellInfo, SHIFT_COLORS, WAVE_COLORS, placedOffTag, unavailReason } from '../live/live-model.js';
 import { CountsEditor, waveMins, waveBg } from '../live/counts-editor.js';
 import { parseISODate } from '../lib/weeks.js';
 import { candGroup, groupClass, isOff } from '../lib/cand-groups.js';
@@ -341,8 +341,10 @@ export function TradeModal({ name, day, onClose, onDone }) {
 function Block({ v, why }) {
   const c = cellInfo(v, why);
   if (c.kind === 'empty') return '';
-  return html`<div class=${'lv-blk b-' + c.kind} style=${c.bg ? `background:${c.bg}` : ''} title=${c.title || undefined}>
-    <span>${c.top}</span>${c.sub ? html`<small>${c.sub}</small>` : ''}</div>`;
+  // a shift on one of their days off (2026-12-13): the kind of day off stays visible under it
+  const tag = c.kind !== 'off' && c.kind !== 'mark' ? placedOffTag(why) : null;
+  return html`<div class=${'lv-blk b-' + c.kind + (c.unavail ? ' b-unavail' : '')} style=${c.bg ? `background:${c.bg}` : ''} title=${c.title || (tag ? tag.title : undefined)}>
+    <span>${c.top}</span>${c.sub ? html`<small>${c.sub}</small>` : ''}${tag ? html`<em class=${'be-offtag ' + tag.cls}>${tag.text}</em>` : ''}</div>`;
 }
 
 const Act = ({ icon, title, sub, onClick, busy, tone }) => html`<button class=${'dm-act' + (tone ? ' ' + tone : '')}
@@ -395,8 +397,13 @@ export function DayMenu({ d, info, r, busy, onClose, act }) {
         <div class=${d.streak >= (lim.max_consecutive || 5) ? 'hot' : ''}><b>${d.streak}</b><span>days in a row, last week counts</span></div>
         <div class=${(d.max7 ?? 0) > (lim.max_7day_hours || 60) - 6 ? 'hot' : ''}><b>${d.max7 ?? '—'}h</b><span>most in any 7 days (max ${lim.max_7day_hours || 60})</span></div>
       </div>
-      ${c.kind === 'off' ? html`<div class="dm-info warn"><b>${first} is off ${day}</b>${why ? ` — ${why === 'Not hired yet' ? 'not hired yet' : why === 'left' ? 'after their last day with us' : 'from the Drivers page'}` : ' — marked Unavailable'}.
+      ${c.kind === 'off' && unavailReason(why) != null ? html`<div class="dm-info warn be-unavail-info"><b>⛔ ${first} is UNAVAILABLE ${day}s</b>${
+          unavailReason(why) ? ` — ${unavailReason(why)}` : ' (no reason given)'} (Driver preferences).
+        The build never uses this day, even in a 6-day week. You can still give them a shift after confirming you talked to them.</div>`
+      : c.kind === 'off' ? html`<div class="dm-info warn"><b>${first} is off ${day}</b>${why ? ` — ${why === 'Not hired yet' ? 'not hired yet' : why === 'left' ? 'after their last day with us' : why === 'days' ? 'a preferred day off (Drivers page)' : 'from the Drivers page'}` : ' — marked Unavailable'}.
         You can still give them a shift after confirming you talked to them.</div>` : ''}
+      ${c.kind !== 'off' && c.kind !== 'empty' && unavailReason(why) != null ? html`<div class="dm-info warn be-unavail-info"><b>⛔ Placed on an Unavailable day</b>${
+          unavailReason(why) ? ` — ${unavailReason(why)}` : ''} (Driver preferences).</div>` : ''}
       ${c.kind === 'trainer' || c.kind === 'trainee' ? html`<div class="dm-info">${c.kind === 'trainer'
         ? html`<b>Trainer</b> — rides along with <b>${c.partner}</b> on the ${c.top} route.`
         : html`<b>Trainee</b> — drives the ${c.top} route with trainer <b>${c.partner}</b>.`}
@@ -545,7 +552,8 @@ export function WeekGrid({ r, cov, busy, moving, cands, onCell, onName, onTake, 
                 const lk = (lockAt[d.name] || {})[x.day];
                 const ls = lk ? lockState(lk) : null;
                 return html`<td class=${'lv-cell k-' + k + (x.open ? '' : ' closed') + (isSrc && moving.day === x.day ? ' be-src' : '')}
-                  title=${(ls ? `🔒 ${ls.text}${lk.note ? ' — ' + lk.note : ''}\n` : '') + (v ? (k === 'off' && why ? (cellInfo(v, why).title || `${v} — ${why}`) : v) : x.open ? 'Not scheduled — click for options' : 'Closed')}
+                  title=${(ls ? `🔒 ${ls.text}${lk.note ? ' — ' + lk.note : ''}\n` : '') + (v ? (k === 'off' && why ? (cellInfo(v, why).title || `${v} — ${why}`)
+                    : v + (why && placedOffTag(why) ? ` — ${placedOffTag(why).title}` : '')) : x.open ? 'Not scheduled — click for options' : 'Closed')}
                   onClick=${x.open && !moving ? () => onCell(d.name, x.day) : undefined}><${Block} v=${v} why=${why} />${
                     ls ? html`<${LockMark} st=${ls} />` : ''}</td>`;
               })}
@@ -560,7 +568,8 @@ export function WeekGrid({ r, cov, busy, moving, cands, onCell, onName, onTake, 
       ${Object.entries(WAVE_COLORS).map(([w, bg]) => html`<span class="lv-sw" style=${`background:${bg}`}>${w}</span>`)}
       <span class="lv-sw" style=${`background:${SHIFT_COLORS.trainer}`}>Trainer</span>
       <span class="lv-sw" style=${`background:${SHIFT_COLORS.off}`} title="Asked for this day off (a request)">Asked off</span>
-      <span class="lv-sw" style=${`background:${SHIFT_COLORS.pref}`} title="A standing preference: a weekday they can't work, an off weekend">Prefers off</span>
+      <span class="lv-sw" style=${`background:${SHIFT_COLORS.pref}`} title="A standing preference: a preferred day off, an off weekend. A 6-day week may still use it by hand.">Prefers off</span>
+      <span class="lv-sw b-unavail" style=${`background:${SHIFT_COLORS.unavail}`} title="An Unavailable day from Driver preferences (school, second job…), with its reason — never scheduled by the build, even in a 6-day week">⛔ Unavailable</span>
       ${(r.locks || []).length ? html`<span class="muted">🔒 locked day (set on the Live board)</span>` : ''}
       <span class="muted">Click any day to change it · click a name to give that driver a shift</span>
     </div>

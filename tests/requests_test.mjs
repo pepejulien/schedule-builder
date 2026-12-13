@@ -259,6 +259,11 @@ eq('blocked without a reason', dayViews('2026-10-20', '2026-10-20', { blocked: {
 eq('unavailRule', [unavailRule({ days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] }, 'days'), unavailRule({ days: ['Thu', 'Fri', 'Sat', 'Sun'] }, 'days'),
   unavailRule({ days: ['Mon', 'Wed', 'Fri'] }, 'days'), unavailRule({ days: ['Sat'] }, 'days'), unavailRule({ weekends: { mode: 'alternate', on: '2026-10-24' } }, 'weekend')],
   ['never works Sundays', 'not available Mon–Wed', 'not available Sun, Tue, Thu, Sat', 'only works Saturdays', 'every other weekend — this one is off']);
+// Unavailable days (2026-12-13): their own words + reason; a Preferred day off leaves them out
+{
+  const pu = { days: ['Mon', 'Wed', 'Thu', 'Fri', 'Sat'], unavail: [{ day: 'Tue', reason: 'school' }] };
+  eq('unavailRule: unavailable', [unavailRule(pu, 'unavail'), unavailRule(pu, 'days')], ['unavailable Tuesdays (school)', 'never works Sundays']);
+}
 const NO_TUE = ['Sun', 'Mon', 'Wed', 'Thu', 'Fri', 'Sat'];
 const PREFS = { v: 1, drivers: {
   'Kim Pref': { days: NO_TUE }, 'Ana Road': { days: NO_TUE }, 'Gone Person': { days: NO_TUE },

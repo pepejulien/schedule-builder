@@ -436,7 +436,7 @@ ok(any('Nobody Atall' in x for x in built['prefs_unmatched']), 'report carries p
 row = next(r for r in built['drivers'] if r['name'] == 'Colin Drake')
 ok(row['unav_why'] == {'Mon': 'timeoff', 'Tue': 'days', 'Sat': 'weekend'}
    and row['cells']['Mon'] == 'Unavailable', 'driver row: unav_why + Unavailable cell')
-want = {'Mon': 'asked for this day off (Drivers page)', 'Tue': "can't work Tues (Drivers page)",
+want = {'Mon': 'asked for this day off (Drivers page)', 'Tue': "preferred day off - Tues (Drivers page)",
         'Sat': 'off weekend (Drivers page)'}
 for d, txt in want.items():
     cands = J(runner.candidates, {'day': d, 'role': 'backup'})['candidates']
@@ -486,14 +486,14 @@ ok(next(r for r in rep['drivers'] if r['name'] == 'Aaron Bell')['max_days'] == 1
 ok(any(e.startswith('PREF-DAYS: Aaron Bell') for e in rep['check']['overridden']), 'approved override survives')
 cd = next(x for x in J(runner.candidates, {'day': 'Tue', 'role': 'backup'})['candidates']
           if x['name'] == 'Colin Drake')
-ok(cd['reasons'][0] == "can't work Tues (Drivers page)", 'reason text after reload')
+ok(cd['reasons'][0] == "preferred day off - Tues (Drivers page)", 'reason text after reload')
 # Route Tracker sync: a Drivers-page day off is reported with the same reason
 sat = rep['days'][-1]['date']
 tue = next(x['date'] for x in rep['days'] if x['day'] == 'Tue')
 sy = J(runner.sync_actual, {'today': sat, 'entries': [
     {'name': 'Colin Drake', 'keys': ['colin|drake'], 'date': tue, 'role': 'road', 'start': '10:45'}]})
 sk = [x for x in sy['data']['skipped'] if x['name'] == 'Colin Drake']
-ok(sk and sk[0]['reason'] == "can't work Tues (Drivers page)", f'sync_actual skip reason: {sk[:1]}')
+ok(sk and sk[0]['reason'] == "preferred day off - Tues (Drivers page)", f'sync_actual skip reason: {sk[:1]}')
 
 print('B5 a week saved BEFORE this change still loads')
 old = json.loads(st)

@@ -55,8 +55,10 @@ OPTIONAL FEATURES (behind config flags):
   * Drivers-page preferences (2026-10, all optional; names matched loosely --
     an unmatched / ambiguous name is skipped and listed, never an error):
       extra_unavailable {name: {Day: why}} -- HARD days off, like a submitted
-        Unavailable day (why: 'timeoff' | 'days' | 'weekend' | 'left' = after a roster
-        last day inside the week, card #1733; kept in dr['unav_why']).
+        Unavailable day (why: 'timeoff' | 'days' | 'weekend' | 'altday' | 'left' = after a roster
+        last day inside the week, card #1733 | 'unavail' / 'unavail:<reason>' = an Unavailable
+        day, 2026-12-13; kept in dr['unav_why']). Hard in every mode, six-day included: no
+        pass of the build ever takes one away -- only a lock or a by-hand edit.
       driver_max_days {name: n} -- HARD cap on days on the clock this week
         (roads + backups + training + dispatch + meetings); min with max_total_days.
       driver_max_row {name: n} -- HARD max days in a row (last week counts);

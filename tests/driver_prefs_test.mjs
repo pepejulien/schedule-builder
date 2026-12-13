@@ -12,8 +12,8 @@ function ok(name, cond, detail) { if (cond) pass++; else { fail++; fails.push(`$
 function eq(name, a, b) { ok(name, JSON.stringify(a) === JSON.stringify(b), `${JSON.stringify(a)} != ${JSON.stringify(b)}`); }
 
 eq('key', PREFS_KEY, 'standing/drivers.json');
-eq('labels', WHY_LABEL, { timeoff: 'Asked off', days: "Can't work", weekend: 'Off weekend', altday: 'Off every other week',
-  left: 'After their last day' });
+eq('labels', WHY_LABEL, { timeoff: 'Asked off', days: 'Preferred day off', weekend: 'Off weekend', altday: 'Off every other week',
+  unavail: 'Unavailable day', left: 'After their last day' });
 
 // normPref
 eq('null in', normPref(null), null);
@@ -107,13 +107,15 @@ eq('weekUnavailable timeoff only', weekUnavailable({}, { a: { name: 'New Guy', d
   { 'New Guy': { Tue: { why: 'timeoff' } } });
 
 // prefSummary
-eq('sum Mon-Fri', prefSummary({ days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] }), ['Mon–Fri only']);
-eq('sum no Sun Sat? (not a run)', prefSummary({ days: ['Sun', 'Tue', 'Wed', 'Thu', 'Fri'] }), ['No Mon, Sat']);
-eq('sum one missing', prefSummary({ days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] }), ['No Sun']);
-eq('sum few days', prefSummary({ days: ['Mon', 'Thu'] }), ['Mon, Thu only']);
-eq('sum one day', prefSummary({ days: ['Sat'] }), ['Sat only']);
+// the days they can't work read as Preferred days off (2026-12-13); a long list as the days they work
+eq('sum Mon-Fri', prefSummary({ days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] }), ['Preferred off: Sun, Sat']);
+eq('sum no Mon Sat', prefSummary({ days: ['Sun', 'Tue', 'Wed', 'Thu', 'Fri'] }), ['Preferred off: Mon, Sat']);
+eq('sum one missing', prefSummary({ days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] }), ['Preferred off: Sun']);
+eq('sum run, 4 off', prefSummary({ days: ['Mon', 'Tue', 'Wed'] }), ['Works Mon–Wed only']);
+eq('sum few days', prefSummary({ days: ['Mon', 'Thu'] }), ['Works Mon, Thu only']);
+eq('sum one day', prefSummary({ days: ['Sat'] }), ['Works Sat only']);
 eq('sum all', prefSummary({ days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], maxDays: 4, maxRow: 2, together: true, weekends: alt.weekends }),
-  ['Mon–Fri only', '4 days max', '2 in a row max', 'Days together', 'Every other weekend']);
+  ['Preferred off: Sun, Sat', '4 days max', '2 in a row max', 'Days together', 'Every other weekend']);
 eq('sum likes few', prefSummary({ likeDays: ['Mon', 'Tue'] }), ['Likes Mon, Tue']);
 eq('sum likes run', prefSummary({ likeDays: ['Mon', 'Tue', 'Wed', 'Thu'] }), ['Likes Mon–Thu']);
 eq('sum likes gap', prefSummary({ likeDays: ['Mon', 'Wed', 'Thu'] }), ['Likes Mon, Wed, Thu']);
@@ -197,6 +199,24 @@ eq('alt in weekUnavailable', weekUnavailable({ drivers: { Amy: altT } }, {}, '20
 eq('alt summary', prefSummary({ maxDays: 4, altDays: [{ day: 'Fri', off: '2026-11-27' }, { day: 'Tue', off: '2026-11-24' }] }),
   ['4 days max', 'Every other Tue, Fri off']);
 ok('alt is a limit', prefHasLimit(altT));
+
+// Unavailable days (2026-12-13): a day off with a reason, never in days / likeDays
+{
+  const p = normPref({ days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], likeDays: ['Tue', 'Wed'],
+    unavail: [{ day: 'tuesday', reason: '  school ' }, { day: 'Tue', reason: 'dup' }, { day: 'Xyz' }, { day: 'Thu' }] });
+  eq('unavail: cleaned, one per day, Sun..Sat', p.unavail, [{ day: 'Tue', reason: 'school' }, { day: 'Thu', reason: '' }]);
+  eq('unavail: out of days', p.days, ['Mon', 'Wed', 'Fri', 'Sat']);
+  eq('unavail: out of likeDays', p.likeDays, ['Wed']);
+  eq('unavail with no days field: the rest can be worked', normPref({ unavail: [{ day: 'Sun', reason: 'church' }] }).days,
+    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+  eq('older doc without unavail: as before', normPref({ days: ['Mon', 'Tue'] }), { days: ['Mon', 'Tue'] });
+  eq('unmarked (days stay without it) = a Preferred day off', prefOffDays({ days: ['Mon', 'Wed', 'Thu', 'Fri', 'Sat'] }, '2026-10-18').Tue, 'days');
+  eq('off days: unavail wins over days', prefOffDays(p, '2026-10-18'), { Tue: 'unavail', Thu: 'unavail', Sun: 'days' });
+  eq('weekUnavailable: the reason rides as note', weekUnavailable({ drivers: { 'Ana Unav': p } }, null, '2026-10-18'),
+    { 'Ana Unav': { Tue: { why: 'unavail', note: 'school' }, Thu: { why: 'unavail' }, Sun: { why: 'days' } } });
+  eq('summary', prefSummary(p), ['Preferred off: Sun', 'Unavailable: Tue (school), Thu', 'Likes Wed']);
+  ok('unavail is a limit', prefHasLimit({ unavail: [{ day: 'Mon', reason: '' }] }));
+}
 
 console.log(`driver_prefs: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.log('  FAIL ' + f); process.exit(1); }

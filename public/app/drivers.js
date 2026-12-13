@@ -140,6 +140,7 @@ function formFrom(pref) {
   for (const a of p.altDays || []) altOff[a.day] = nextDates(a.day).find((s) => altDayOff(p, s)) || nextDates(a.day)[0];
   return {
     days: p.days ? [...p.days] : [...DAYS],
+    unavail: Object.fromEntries((p.unavail || []).map((u) => [u.day, u.reason])),   // {Day: reason} (2026-12-13)
     likeDays: p.likeDays ? [...p.likeDays] : [],
     maxDays: p.maxDays ? String(p.maxDays) : '',
     softMaxDays: p.softMaxDays ? String(p.softMaxDays) : '',   // soft (2026-10-19)
@@ -157,6 +158,7 @@ function formFrom(pref) {
 function prefFrom(f) {
   return {
     days: f.days,
+    unavail: DAYS.filter((d) => d in f.unavail).map((d) => ({ day: d, reason: String(f.unavail[d] || '').trim() })),
     likeDays: f.likeDays.filter((d) => f.days.includes(d)),
     maxDays: f.maxDays ? Number(f.maxDays) : null,
     softMaxDays: f.softMaxDays ? Number(f.softMaxDays) : null,   // dropped by normPref when >= maxDays
@@ -173,9 +175,16 @@ function Editor({ name, pref, onSaved, onClose }) {
   const [f, setF] = useState(() => formFrom(pref));
   const [busy, setBusy] = useState(false);
   const set = (patch) => setF((x) => ({ ...x, ...patch }));
-  const toggleDay = (d) => (f.days.includes(d)
+  const toggleDay = (d) => (d in f.unavail ? null : f.days.includes(d)
     ? set({ days: f.days.filter((x) => x !== d), likeDays: f.likeDays.filter((x) => x !== d) })
     : set({ days: DAYS.filter((x) => x === d || f.days.includes(x)) }));
+  // An Unavailable day (2026-12-13) is always a day off; unmarking it leaves a Preferred day off (not a work day)
+  const toggleUnavail = (d) => {
+    const next = { ...f.unavail };
+    if (d in next) { delete next[d]; set({ unavail: next }); return; }
+    next[d] = '';
+    set({ unavail: next, days: f.days.filter((x) => x !== d), likeDays: f.likeDays.filter((x) => x !== d) });
+  };
   const toggleLike = (d) => {
     if (!f.days.includes(d)) return;
     set({ likeDays: f.likeDays.includes(d) ? f.likeDays.filter((x) => x !== d) : DAYS.filter((x) => x === d || f.likeDays.includes(x)) });
@@ -201,6 +210,8 @@ function Editor({ name, pref, onSaved, onClose }) {
   const save = () => {
     if (!f.days.length) { toast('Pick at least one day they can work.', 'err'); return; }
     if (f.altOn && !Object.keys(f.altOff).length) { toast('Pick the day they get off every other week.', 'err'); return; }
+    const noReason = DAYS.filter((d) => d in f.unavail && !String(f.unavail[d] || '').trim());
+    if (noReason.length && !confirm(`No reason typed for Unavailable ${noReason.join(', ')} (school, second job, medical…). Save anyway?`)) return;
     write(prefFrom(f), 'Saved');
   };
   const clear = () => {
@@ -212,13 +223,29 @@ function Editor({ name, pref, onSaved, onClose }) {
   return html`<div class="dv-ed" onClick=${(e) => e.stopPropagation()}>
     <div class="dv-grid">
       <div class="dv-lab">Days they can work</div>
+      <div data-spark="driver-days">
+        <div class="row dv-days">${DAYS.map((d) => {
+          const un = d in f.unavail;
+          const on = !un && f.days.includes(d);
+          return html`<label class=${'chip ' + (un ? 'dv-unav dv-dis' : on ? 'green' : 'gray dv-off')}
+            title=${un ? `Unavailable${f.unavail[d] ? ' — ' + f.unavail[d] : ''} (unmark it below)` : on ? 'Can work' : 'Preferred day off'}>
+            <input type="checkbox" class="dv-sr" checked=${on} disabled=${un} onChange=${() => toggleDay(d)} />${un ? '⛔ ' : ''}${d}</label>`;
+        })}</div>
+        <div class="dv-key muted small"><span class="chip green">Can work</span><span class="chip gray dv-off">Preferred day off</span><span class="chip dv-unav">⛔ Unavailable</span></div>
+        <div class="hint dv-h">Untick a day to make it a Preferred day off: the build never puts them on it (a 6-day week may still use it by hand). Leave all on if any day is fine.</div>
+      </div>
+
+      <div class="dv-lab">Unavailable days</div>
       <div>
         <div class="row dv-days">${DAYS.map((d) => {
-          const on = f.days.includes(d);
-          return html`<label class=${'chip ' + (on ? 'green' : 'gray dv-off')}>
-            <input type="checkbox" class="dv-sr" checked=${on} onChange=${() => toggleDay(d)} />${d}</label>`;
+          const un = d in f.unavail;
+          return html`<label class=${'chip ' + (un ? 'dv-unav' : 'gray')} title=${un ? 'Unavailable — click to make it a Preferred day off' : 'Mark as an Unavailable day'}>
+            <input type="checkbox" class="dv-sr" checked=${un} onChange=${() => toggleUnavail(d)} />${un ? '⛔ ' : ''}${d}</label>`;
         })}</div>
-        <div class="hint dv-h">Leave all on if any day is fine.</div>
+        ${DAYS.filter((d) => d in f.unavail).map((d) => html`<label class="row dv-on dv-unav-row"><span>${d} — reason:</span>
+          <input type="text" class="dv-unav-why" maxLength="120" value=${f.unavail[d]} placeholder="School, second job, medical…"
+            aria-label=${`Why ${d} is unavailable`} onInput=${(e) => set({ unavail: { ...f.unavail, [d]: e.target.value } })} /></label>`)}
+        <div class="hint dv-h">Never scheduled by the build, not even in a 6-day week. Placing them there by hand shows a warning with the reason. Unmarking a day leaves it a Preferred day off.</div>
       </div>
 
       <div class="dv-lab">Days they'd like to work</div>
@@ -393,7 +420,7 @@ export function Drivers() {
   };
 
   return html`<div class="card">
-    <p class="hint">Set what each driver can work. The weekly build follows these: days they can't work become Unavailable, and the limits are never broken. On the Live board, going past a limit shows a yellow warning.</p>
+    <p class="hint">Set what each driver can work. The weekly build follows these: Preferred days off and Unavailable days become days off, and the limits are never broken. On the Live board, going past a limit shows a yellow warning.</p>
     <div class="row dv-tools">
       <input type="text" class="dv-search" placeholder="Search a name" value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search a name" />
       <label class="dv-check"><input type="checkbox" checked=${onlyPrefs} onChange=${(e) => setOnlyPrefs(e.target.checked)} />
@@ -414,7 +441,7 @@ export function Drivers() {
             onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}>
             <span class="dv-name">${n}${gone ? html` <span class="chip gray" title="No longer with us (former, offboarded or being let go on the roster) — preferences kept in case they come back">Former</span>` : ''}</span>
             <span class="dv-chips">${chips.length
-              ? chips.map((c) => html`<span class="chip blue">${c}</span>`)
+              ? chips.map((c) => html`<span class=${'chip ' + (c.startsWith('Unavailable') ? 'dv-unav' : 'blue')}>${c}</span>`)
               : html`<span class="muted small">No preferences</span>`}</span>
             ${p && p.note ? html`<span class="muted small dv-note-txt">${p.note}</span>` : ''}
           </div>

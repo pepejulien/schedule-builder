@@ -195,8 +195,8 @@ function DayMenu({ week, m, canEdit, prefs, onPrefs, onClose, lock, canLock, tra
     ${why === 'timeoff' ? html`<div class="fw-menu-info">
       <div><b>${WHY_LABEL.timeoff}</b> <span class="muted">· by ${(rec && rec.by) || '—'}, ${when(rec && rec.at)}</span></div>
       ${rec && rec.note ? html`<div class="fw-menu-note">“${rec.note}”</div>` : ''}</div>` : ''}
-    ${why === 'days' || why === 'weekend' || why === 'altday' ? html`<div class="fw-menu-info">
-      <b>${WHY_LABEL[why]}</b> — from their preferences</div>` : ''}
+    ${why === 'days' || why === 'weekend' || why === 'altday' || why === 'unavail' ? html`<div class="fw-menu-info">
+      <b>${WHY_LABEL[why]}</b> — from their preferences${why === 'unavail' ? ' (change it on Driver preferences)' : ''}</div>` : ''}
     ${lock && !why ? ''
       : !canEdit ? html`<p class="muted" style="margin:6px 0 0">Days off are entered on the JAJB site.</p>`
       : confirm ? html`<div class="fw-menu-form">
@@ -377,7 +377,7 @@ export function FutureWeek({ week, label }) {
                 const tip = (lk ? `🔒 ${lockLine(lk)}${lk.training && lk.trainer ? ' with ' + lk.trainer : ''}${
                   lk.note ? ' — ' + lk.note : ''}${warn ? '\n⚠ ' + warn : ''}\n` : '')
                   + (past ? 'This day is over' : off ? `${WHY_LABEL.timeoff}${x.note ? ' — ' + x.note : ''}`
-                    : x ? `${WHY_LABEL[x.why]} — from their preferences` : lk ? 'Click for the lock' : 'Click to mark a day off');
+                    : x ? `${WHY_LABEL[x.why]}${x.note ? ' — ' + x.note : ''} — from their preferences` : lk ? 'Click for the lock' : 'Click to mark a day off');
                 return html`<td class=${'lv-cell fw-cell k-' + (lk ? 'lock' : off ? 'off' : 'empty') + (d.date === today ? ' today' : '') + (past ? ' fw-past' : '')}
                   title=${tip} onClick=${past ? undefined : (e) => open(e, name, d)}>${lk
                     ? html`<div class=${'lv-blk b-lock' + (lockShift(lk) === 'meeting' ? ' b-lock-meet' : '')}><span>${lockShort(lk)}</span><${LockMark}
@@ -386,6 +386,8 @@ export function FutureWeek({ week, label }) {
                     : off
                     ? html`<div class="lv-blk b-off" style=${`background:${SHIFT_COLORS.off}`}><span>${WHY_LABEL.timeoff}</span></div>${
                       x.note ? html`<span class="lv-notedot" aria-label="Has a note">💬</span>` : ''}`
+                    : x && x.why === 'unavail' ? html`<div class="lv-blk b-off b-unavail" style=${`background:${SHIFT_COLORS.unavail}`}><span>⛔ Unavailable</span>${
+                      x.note ? html`<small>${x.note}</small>` : ''}</div>`
                     : x ? html`<span class="fw-pref">${WHY_LABEL[x.why]}</span>` : ''}</td>`;
               })}
             </tr>`;
@@ -402,6 +404,7 @@ export function FutureWeek({ week, label }) {
     <div class="lv-legend">
       <span class="lv-sw" style=${`background:${SHIFT_COLORS.off}`}>${WHY_LABEL.timeoff}</span>
       <span class="fw-pref">${WHY_LABEL.days} / ${WHY_LABEL.weekend} / ${WHY_LABEL.altday} — from their preferences</span>
+      <span class="lv-sw b-unavail" style=${`background:${SHIFT_COLORS.unavail}`}>⛔ Unavailable day</span>
       <span class="lv-sw b-lock">🔒 Locked: working</span>
       <span class="muted">⚠ = clashes with time off</span>
     </div>

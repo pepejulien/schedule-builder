@@ -239,21 +239,45 @@ export async function saveWeek({ slot = 'live', weekISO, meta, report, expectRev
 // Amazon's own shift colors (logistics.amazon.com scheduling, 2026-10-06).
 export const WAVE_COLORS = { '10:05': '#B5EBF3', '10:25': '#FCDE4D', '10:45': '#FFB5CA', '11:05': '#78D9CF', '11:25': '#FCDE4D' };
 export const SHIFT_COLORS = { trainer: '#FFA28A', disp: '#C3EB5E', meet: '#E9C6E4', off: '#D5DBDB',
-  pref: '#EDF0F2', mark: 'rgba(255,121,121,.73)', other: '#DCE3F0' };
+  pref: '#EDF0F2', unavail: '#FBD9C9', mark: 'rgba(255,121,121,.73)', other: '#DCE3F0' };
 const waveColor = (w) => WAVE_COLORS[w] || SHIFT_COLORS.other;
+
+// An Unavailable day (2026-12-13, Driver preferences): unav_why 'unavail' or 'unavail:<reason>' -> the reason ('' = none)
+// | null when it isn't one.
+export const unavailReason = (why) => {
+  const s = String(why || '');
+  return s === 'unavail' ? '' : s.startsWith('unavail:') ? s.slice(8).trim() : null;
+};
 
 // Why an Unavailable day is off (Jose 2026-11-27): a day off the driver ASKED for (a request)
 // reads "Asked off"; a standing preference (days they can't work, off weekend, every other day)
 // reads "Prefers off" in a lighter grey. Anything else (no reason known, left, not hired yet)
 // stays "Unavailable". Display only - the schedule treats them all the same.
+// 2026-12-13: an Unavailable day from Driver preferences (school, second job…) reads "⛔ Unavailable" in peach with
+// its reason under it — never placed by the build, even in a 6-day week; a Preferred day off keeps "Prefers off".
 const PREF_WHY = new Set(['days', 'weekend', 'altday']);
 export function offLabel(why) {
   if (why === 'timeoff') return { top: 'Asked off', bg: SHIFT_COLORS.off, title: 'Asked for this day off (a request)' };
+  const un = unavailReason(why);
+  if (un != null) {
+    return { top: '⛔ Unavailable', sub: un, bg: SHIFT_COLORS.unavail, unavail: true,
+      title: `Unavailable day${un ? ` — ${un}` : ''} (Driver preferences). Never scheduled by the build, even in a 6-day week.` };
+  }
   if (PREF_WHY.has(why)) {
     const t = why === 'weekend' ? 'Off weekend (preference)' : why === 'altday' ? 'Every-other-day pattern (preference)'
-      : "Can't work this day of the week (preference)";
+      : 'Preferred day off (preference)';
     return { top: 'Prefers off', bg: SHIFT_COLORS.pref, title: t };
   }
+  return null;
+}
+
+// A shift placed by hand on one of the driver's days off (2026-12-13): which kind, so the Build tab can tell a
+// Preferred day off (fine in a 6-day week) from an Unavailable day. -> {text, title, cls} | null
+export function placedOffTag(why) {
+  const un = unavailReason(why);
+  if (un != null) return { text: '⛔ Unavailable', cls: 'unavail', title: `Placed on an Unavailable day${un ? ` — ${un}` : ''}` };
+  if (why === 'timeoff') return { text: 'Asked off', cls: 'off', title: 'Placed on a day they asked off' };
+  if (PREF_WHY.has(why)) return { text: 'Prefers off', cls: 'pref', title: 'Placed on a preferred day off' };
   return null;
 }
 
@@ -276,7 +300,7 @@ export function cellInfo(v, why) {
   if (wave) return { kind: 'road', top: time, sub: '', bg: waveColor(wave) };
   if (s === 'Unavailable') {
     const o = offLabel(why);
-    return o ? { kind: 'off', top: o.top, sub: '', bg: o.bg, title: o.title }
+    return o ? { kind: 'off', top: o.top, sub: o.sub || '', bg: o.bg, title: o.title, ...(o.unavail ? { unavail: true } : {}) }
       : { kind: 'off', top: 'Unavailable', sub: '', bg: SHIFT_COLORS.off };
   }
   if (s === 'Dispatch') return { kind: 'disp', top: 'Dispatch', sub: '', bg: SHIFT_COLORS.disp };

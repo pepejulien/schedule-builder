@@ -5,7 +5,11 @@
 // Stored doc (settings key standing/drivers.json = Firestore schedule/drivers):
 //   { v: 1, drivers: { [driverName]: Pref } }
 // Pref = {
-//   days?: ['Sun', ...]   days of the week they CAN work; absent, empty or all 7 = any day
+//   days?: ['Sun', ...]   days of the week they CAN work; absent, empty or all 7 = any day. A day not in it is a
+//                         "Preferred day off" (the page's word since 2026-12-13): a hard day off in every build
+//   unavail?: [{ day: 'Tue', reason: 'school' }]   (2026-12-13) "Unavailable days": never scheduled by the build, in
+//                         any week mode; a by-hand placement warns with the reason. One per weekday, reason may be
+//                         ''. Always also a day off: never in `days` / `likeDays` (normPref takes it out).
 //   maxDays?: 1..6        most days on the clock a week (route, backup, any shift)
 //   softMaxDays?: 1..6    SOFT (2026-10-19): would rather work at most N days a week; the build tries,
 //                         may go over. Dropped when maxDays is the same or lower (the hard cap says it).
@@ -27,7 +31,8 @@ import { parseISODate, toISODate, addDays } from './weeks.js';
 import { currentName, loadDriverIds, renamePrefs } from './driver-identity.js';
 
 export const PREFS_KEY = 'standing/drivers.json';
-export const WHY_LABEL = { timeoff: 'Asked off', days: "Can't work", weekend: 'Off weekend', altday: 'Off every other week',
+export const WHY_LABEL = { timeoff: 'Asked off', days: 'Preferred day off', weekend: 'Off weekend', altday: 'Off every other week',
+  unavail: 'Unavailable day',       // 2026-12-13: Pref.unavail, the reason rides in `note`
   left: 'After their last day' };   // left: a roster end date inside the build week (card #1733)
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -49,9 +54,19 @@ const satOf = (iso) => {
 export function normPref(p) {
   if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
   const out = {};
-  if (Array.isArray(p.days)) {
-    const set = new Set(p.days.map((d) => String(d).trim().slice(0, 3).toLowerCase()));
-    const days = DAYS.filter((d) => set.has(d.toLowerCase()));
+  const un = {};
+  if (Array.isArray(p.unavail)) {
+    for (const u of p.unavail) {
+      const d = u && DAYS.find((x) => x.toLowerCase() === String(u.day || '').trim().slice(0, 3).toLowerCase());
+      if (d && !(d in un)) un[d] = typeof u.reason === 'string' ? u.reason.trim().slice(0, 120) : '';
+    }
+  }
+  const unDays = DAYS.filter((d) => d in un);
+  if (unDays.length) out.unavail = unDays.map((d) => ({ day: d, reason: un[d] }));
+  if (Array.isArray(p.days) || unDays.length) {
+    // an Unavailable day is never a day they can work (no `days` = any day, so the rest)
+    const set = new Set((Array.isArray(p.days) ? p.days : DAYS).map((d) => String(d).trim().slice(0, 3).toLowerCase()));
+    const days = DAYS.filter((d) => set.has(d.toLowerCase()) && !(d in un));
     if (days.length > 0 && days.length < 7) out.days = days;
   }
   const md = clampInt(p.maxDays, 1, 6);
@@ -79,7 +94,7 @@ export function normPref(p) {
   }
   if (Array.isArray(p.likeDays)) {
     const set = new Set(p.likeDays.map((d) => String(d).trim().slice(0, 3).toLowerCase()));
-    const like = DAYS.filter((d) => set.has(d.toLowerCase()) && (!out.days || out.days.includes(d)));
+    const like = DAYS.filter((d) => set.has(d.toLowerCase()) && (!out.days || out.days.includes(d)) && !(d in un));
     if (like.length > 0 && like.length < 7) out.likeDays = like;
   }
   const note = typeof p.note === 'string' ? p.note.trim().slice(0, 300) : '';
@@ -112,13 +127,15 @@ export function altDayOff(pref, dateISO) {
 }
 
 // Days of the Sun..Sat week starting weekStartISO they can't work, from their preferences:
-// {Day: 'days' | 'weekend' | 'altday'}. Sat goes with this week's weekend; Sun with the weekend whose Saturday
-// is the day before it. 'days' wins, then 'weekend', then 'altday' (every other week).
+// {Day: 'unavail' | 'days' | 'weekend' | 'altday'}. Sat goes with this week's weekend; Sun with the weekend whose
+// Saturday is the day before it. 'unavail' (an Unavailable day) wins, then 'days' (a Preferred day off), then
+// 'weekend', then 'altday' (every other week).
 export function prefOffDays(pref, weekStartISO) {
   const p = normPref(pref);
   const out = {};
   if (!p || !isISO(weekStartISO)) return out;
-  if (p.days) for (const d of DAYS) if (!p.days.includes(d)) out[d] = 'days';
+  for (const u of p.unavail || []) out[u.day] = 'unavail';
+  if (p.days) for (const d of DAYS) if (!out[d] && !p.days.includes(d)) out[d] = 'days';
   if (!out.Sun && weekendOn(p, shift(weekStartISO, -1)) === false) out.Sun = 'weekend';
   if (!out.Sat && weekendOn(p, shift(weekStartISO, 6)) === false) out.Sat = 'weekend';
   if (p.altDays) DAYS.forEach((d, i) => { if (!out[d] && altDayOff(p, shift(weekStartISO, i))) out[d] = 'altday'; });
@@ -136,7 +153,8 @@ export function onWeekendDays(pref, weekStartISO) {
 }
 
 // Everyone's unavailable days for one week:
-//   { [name]: { [Day]: { why: 'timeoff' | 'days' | 'weekend', note? } } }
+//   { [name]: { [Day]: { why: 'timeoff' | 'unavail' | 'days' | 'weekend' | 'altday', note? } } }
+// note: the request's note, or an Unavailable day's reason.
 // A requested day off wins over a preference. Names match case-insensitively (the first spelling seen is kept).
 // ids (optional, lib/driver-identity.js driverIds): a record filed under a renamed driver's old name lands on their
 // current name (request #1714).
@@ -155,7 +173,8 @@ export function weekUnavailable(prefsDoc, timeoff, weekStartISO, ids = null) {
     const off = prefOffDays(pref, weekStartISO);
     if (!Object.keys(off).length) continue;
     const s = slot(name);
-    for (const [d, why] of Object.entries(off)) s[d] = { why };
+    const reason = Object.fromEntries(((normPref(pref) || {}).unavail || []).map((u) => [u.day, u.reason]));
+    for (const [d, why] of Object.entries(off)) s[d] = why === 'unavail' && reason[d] ? { why, note: reason[d] } : { why };
   }
   const end = shift(weekStartISO, 6);
   for (const t of Object.values(timeoff || {})) {
@@ -173,16 +192,18 @@ export function prefSummary(pref) {
   const p = normPref(pref);
   if (!p) return [];
   const out = [];
+  const un = (p.unavail || []).map((u) => u.day);
   if (p.days) {
+    // the Preferred days off (2026-12-13); a long list reads as the days they work
     const idx = p.days.map((d) => DAYS.indexOf(d));
     const run = idx[idx.length - 1] - idx[0] + 1 === idx.length;
-    const missing = DAYS.filter((d) => !p.days.includes(d));
-    if (p.days.length === 1) out.push(`${p.days[0]} only`);
-    else if (missing.length === 1) out.push(`No ${missing[0]}`);
-    else if (run && p.days.length >= 3) out.push(`${p.days[0]}–${p.days[p.days.length - 1]} only`);
-    else if (missing.length <= p.days.length) out.push(`No ${missing.join(', ')}`);
-    else out.push(`${p.days.join(', ')} only`);
+    const missing = DAYS.filter((d) => !p.days.includes(d) && !un.includes(d));
+    if (missing.length && missing.length <= 3) out.push(`Preferred off: ${missing.join(', ')}`);
+    else if (missing.length && p.days.length === 1) out.push(`Works ${p.days[0]} only`);
+    else if (missing.length && run && p.days.length >= 3) out.push(`Works ${p.days[0]}–${p.days[p.days.length - 1]} only`);
+    else if (missing.length) out.push(`Works ${p.days.join(', ')} only`);
   }
+  if (p.unavail) out.push(`Unavailable: ${p.unavail.map((u) => (u.reason ? `${u.day} (${u.reason})` : u.day)).join(', ')}`);
   if (p.maxDays) out.push(`${p.maxDays} day${p.maxDays === 1 ? '' : 's'} max`);
   if (p.softMaxDays) out.push(`Rather ≤${p.softMaxDays} day${p.softMaxDays === 1 ? '' : 's'}`);
   if (p.maxRow) out.push(`${p.maxRow} in a row max`);

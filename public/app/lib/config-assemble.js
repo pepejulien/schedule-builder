@@ -450,7 +450,8 @@ function buildPrefKeys(state, roster, exclude, bench, closed = [], ids = null) {
     const inf = (out.info.off[r] = out.info.off[r] || {});
     for (const [d, v] of Object.entries(days)) {
       if (eu[d] === 'timeoff' && v.why !== 'timeoff') continue;   // a requested day off wins
-      eu[d] = v.why;
+      // an Unavailable day (2026-12-13) carries its reason to the engine: 'unavail:school' (unav_why, the Build tab's mark)
+      eu[d] = v.why === 'unavail' && v.note ? `unavail:${v.note}` : v.why;
       inf[d] = v;
     }
   }

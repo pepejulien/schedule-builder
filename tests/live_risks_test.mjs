@@ -2,7 +2,7 @@
 // Route Tracker's Clock out view. liveRisks = what live-board.js Board built itself before.
 //   node tests/live_risks_test.mjs
 import { max7IfSent, worst7IfSent, liveRisks, overRisk, runRisk, openTodayRisk, addUnscheduled, withOpenDays } from '../public/app/live/limits.js';
-import { cellInfo, withRouteTracker } from '../public/app/live/live-model.js';
+import { cellInfo, withRouteTracker, placedOffTag, unavailReason } from '../public/app/live/live-model.js';
 
 let pass = 0, fail = 0;
 function eq(name, a, b) {
@@ -64,6 +64,18 @@ eq('every driver has an entry', Object.keys(got.risks).sort(), ['Heavy One', 'Li
 eq('heavy shakes', !!(got.risks['Heavy One'] && got.risks['Heavy One'].hot.length), true);
 eq('light is quiet', got.risks['Light One'], null);
 eq('backupH set', got.risks['Heavy One'].hours ? got.risks['Heavy One'].hours.backupH : 2, 2);
+
+// the three day-off marks (2026-12-13): Asked off / Prefers off / ⛔ Unavailable with its reason
+eq('mark: asked off', cellInfo('Unavailable', 'timeoff').top, 'Asked off');
+eq('mark: preferred day off', [cellInfo('Unavailable', 'days').top, cellInfo('Unavailable', 'days').title], ['Prefers off', 'Preferred day off (preference)']);
+const um = cellInfo('Unavailable', 'unavail:school');
+eq('mark: unavailable + reason', [um.top, um.sub, um.unavail, um.bg !== cellInfo('Unavailable', 'days').bg], ['⛔ Unavailable', 'school', true, true]);
+eq('mark: unavailable, no reason', [cellInfo('Unavailable', 'unavail').top, cellInfo('Unavailable', 'unavail').sub], ['⛔ Unavailable', '']);
+eq('mark: no reason known', cellInfo('Unavailable').top, 'Unavailable');
+eq('unavailReason', [unavailReason('unavail:second job'), unavailReason('unavail'), unavailReason('days'), unavailReason(undefined)], ['second job', '', null, null]);
+eq('placed on a preferred day off', placedOffTag('days').text, 'Prefers off');
+eq('placed on an unavailable day', [placedOffTag('unavail:school').text, placedOffTag('unavail:school').title], ['⛔ Unavailable', 'Placed on an Unavailable day — school']);
+eq('placed: no day off', placedOffTag(undefined), null);
 
 console.log(`${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

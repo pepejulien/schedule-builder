@@ -350,8 +350,12 @@ export function unavailRule(pref, why) {
   if (why === 'weekend') return 'every other weekend — this one is off';
   if (why === 'altday') return 'every other week — this one is off';
   const p = normPref(pref);
+  if (why === 'unavail') {             // an Unavailable day (2026-12-13), with its reason
+    return `unavailable ${((p && p.unavail) || []).map((x) => FULL_DAY[x.day] + 's' + (x.reason ? ` (${x.reason})` : '')).join(', ')}`;
+  }
   const can = (p && p.days) || WEEK;
-  const missing = WEEK.filter((d) => !can.includes(d));
+  const un = ((p && p.unavail) || []).map((x) => x.day);
+  const missing = WEEK.filter((d) => !can.includes(d) && !un.includes(d));
   if (!missing.length) return "can't work this day";
   if (missing.length === 1) return `never works ${FULL_DAY[missing[0]]}s`;
   const idx = missing.map((d) => WEEK.indexOf(d));

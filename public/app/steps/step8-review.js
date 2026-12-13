@@ -17,7 +17,7 @@ function PrefsCard({ info, loaded, prefsFailed, timeoffFailed }) {
   const notOn = new Set(info.unmatched);
   const off = Object.entries(info.off).filter(([n]) => !notOn.has(n));
   const limits = Object.entries(info.limits).filter(([n]) => !notOn.has(n));
-  const why = (v) => (WHY_LABEL[v.why] || v.why).toLowerCase();
+  const why = (v) => (WHY_LABEL[v.why] || v.why).toLowerCase() + (v.why === 'unavail' && v.note ? `: ${v.note}` : '');
   const limitText = (L) => [
     L.maxDays ? `${L.maxDays} day${L.maxDays === 1 ? '' : 's'} max` : '',
     L.softMaxDays ? `Rather ≤${L.softMaxDays} day${L.softMaxDays === 1 ? '' : 's'}` : '',   // soft (2026-10-19)

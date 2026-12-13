@@ -150,5 +150,28 @@ p = week('off', names, 9, 2, {'Thu', 'Fri', 'Sat'}, six_day_fallback=False)
 rep = json.loads(runner.run(p))
 ok(rep.get('ok') and not any(n.startswith('6-DAY') for n in rep['notes']) and not rep.get('six_day_offer'), 'off when asked')
 
+print('-- Unavailable days (2026-12-13): never placed by the build, normal week or 6-day week')
+# every driver: one Unavailable day (with a reason) and one Preferred day off, spread over the week
+eu = {n: {ALL[i % 7]: 'unavail:school', ALL[(i + 3) % 7]: 'days'} for i, n in enumerate(names)}
+for mode in (False, 'use'):
+    p = week(f'unav-{mode}', names, 9, 2, {'Thu', 'Fri', 'Sat'}, six_day_fallback=mode, extra_unavailable=eu)
+    rep = json.loads(runner.run(p))
+    res = runner._STATE['res']
+    ok(rep.get('ok') and (mode != 'use' or rep.get('six_day_used')), f'{mode or "normal"}: built')
+    on = [(dr['name'], d) for dr in res.roster for d, w in dr['unav_why'].items() if str(w).startswith('unavail')
+          and (d in dr['prim'] or d in dr['helper'] or d in dr['bk'])]
+    ok(not on, f'{mode or "normal"}: nobody on an Unavailable day ({on[:3]})')
+    on_p = [(dr['name'], d) for dr in res.roster for d, w in dr['unav_why'].items() if w == 'days'
+            and (d in dr['prim'] or d in dr['helper'] or d in dr['bk'])]
+    ok(not on_p, f'{mode or "normal"}: a Preferred day off stays off in the build, as before ({on_p[:3]})')
+    row = next(r for r in rep['drivers'] if r['name'] == names[2])
+    ok(row['unav_why'].get(ALL[2]) == 'unavail:school' and row['cells'][ALL[2]] == 'Unavailable',
+       f'{mode or "normal"}: the report keeps the reason for the Build tab')
+# by hand: allowed after the confirm, which names the reason
+d0 = ALL[2]
+r =json.loads(runner.apply_add(json.dumps({'name': names[2], 'day': d0, 'role': 'backup'})))
+ok(not r['ok'] and r['kind'] == 'needs_confirm' and 'UNAVAILABLE' in r['message'] and 'school' in r['message'],
+   f"by hand: the pop-up says Unavailable + the reason: {r.get('message')}")
+
 print('\nall ok' if not fails else f'\n{len(fails)} FAILED')
 sys.exit(1 if fails else 0)

@@ -129,6 +129,16 @@ eq('info.limits Daniel', out.prefsInfo.limits['Daniel Lynch'], { maxDays: 4 });
 eq('info.off note kept', out.prefsInfo.off['Daniel Lynch'].Wed, { why: 'timeoff', note: 'dentist' });
 eq('info.limits Grace (together)', out.prefsInfo.limits['Grace Nolan'], { maxRow: 2, together: true });
 eq('info.limits Cara (weekend on Sat)', out.prefsInfo.limits['Cara Amos'], { weekend: { on: ['Sat'] } });
+{
+  // an Unavailable day (2026-12-13) goes to the engine with its reason; a request that day still wins
+  const un = assembleConfig({ ...state, weekTimeoff, driverPrefs: { v: 1, drivers: {
+    'Daniel Lynch': { days: ['Mon', 'Tue', 'Thu', 'Fri', 'Sat'], unavail: [{ day: 'Wed', reason: 'school' }, { day: 'Sun', reason: '' }] },
+    'Grace Nolan': { unavail: [{ day: 'Tue', reason: 'second job' }] },
+  } } });
+  eq('unavail: Daniel (Wed asked off wins, Sun no reason)', un.config.extra_unavailable['Daniel Lynch'], { Sun: 'unavail', Wed: 'timeoff' });
+  eq('unavail: reason in the key', un.config.extra_unavailable['Grace Nolan'], { Tue: 'unavail:second job' });
+  eq('unavail: review card info', un.prefsInfo.off['Grace Nolan'].Tue, { why: 'unavail', note: 'second job' });
+}
 // like_days (very soft): roster-matched, closed Fri + this week's days off dropped, excluded skipped
 const lk = assembleConfig({ ...state, weekTimeoff, driverPrefs: { v: 1, drivers: {
   'Daniel Lynch': { days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], likeDays: ['Sun', 'Wed', 'Thu', 'Fri'] },  // Sun can't, Wed asked off, Fri closed

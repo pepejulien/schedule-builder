@@ -914,16 +914,21 @@ def _hour_limits(res, dr, day, role):
 # Why a day is off, for the typed-confirm bucket (Jose 2026-10: Drivers page).
 PREF_OFF_WHY = {
     "timeoff": "asked for this day off (Drivers page)",
-    "days": "can't work {day}s (Drivers page)",
+    "days": "preferred day off - {day}s (Drivers page)",        # "can't work" until 2026-12-13
     "weekend": "off weekend (Drivers page)",
+    "altday": "off every other {day} (Drivers page)",
     "left": "after their last day with the company (roster)",   # card #1733
 }
 
 
 def _unav_reason(dr, day, default):
     """The reason text for a day in dr['unav']: a Drivers-page day off says
-    which kind, a merged standing day off says so, else `default`."""
+    which kind, a merged standing day off says so, else `default`.
+    An Unavailable day (2026-12-13, why 'unavail' or 'unavail:<reason>') says so loudly, with the reason."""
     why = (dr.get("unav_why") or {}).get(day)
+    if why is not None and str(why).startswith("unavail"):
+        reason = str(why)[len("unavail:"):].strip() if str(why).startswith("unavail:") else ""
+        return f"UNAVAILABLE {day}s" + (f" - {reason}" if reason else " (no reason given)") + " (Drivers page)"
     if why is not None:
         return PREF_OFF_WHY.get(why, PREF_OFF_WHY["timeoff"]).format(day=day)
     if day in (dr.get("std_added") or set()):
@@ -1102,8 +1107,10 @@ def _gate(res, dr, day, role, payload):
                     + ". That's a compliance rule - it can't be overridden by hand.")
         ), status, reasons
     if status == "unavail" and not payload.get("confirm_unavailable"):
+        # an Unavailable day (2026-12-13): the pop-up says it with the reason
+        un = next((r for r in reasons or [] if r.startswith("UNAVAILABLE ")), None)
         return json.dumps(dict(ok=False, kind="needs_confirm",
-            message=f"{dr['name']} is marked Unavailable on {day}. Confirm the "
+            message=(f"{dr['name']} is {un}" if un else f"{dr['name']} is marked Unavailable on {day}") + ". Confirm the "
                     "override first.")), status, reasons
     if limits and not payload.get("confirm_limits"):
         return json.dumps(dict(ok=False, kind="needs_limits", limits=limits,

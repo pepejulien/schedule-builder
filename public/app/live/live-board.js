@@ -185,7 +185,7 @@ function Block({ v, route, bk, left, why, amz }) {
       <span>${c.top}</span>${c.sub ? html`<small>${c.sub}</small>` : ''}</div>`;
   }
   if (c.kind === 'empty') return '';
-  return html`<div class=${'lv-blk b-' + c.kind} style=${c.bg ? `background:${c.bg}` : ''} title=${c.title || undefined}>
+  return html`<div class=${'lv-blk b-' + c.kind + (c.unavail ? ' b-unavail' : '')} style=${c.bg ? `background:${c.bg}` : ''} title=${c.title || undefined}>
     <span>${c.top}</span>${c.sub ? html`<small>${c.sub}</small>` : ''}</div>`;
 }
 
@@ -1865,7 +1865,8 @@ function Board() {
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.disp}`}>Dispatch</span>
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.meet}`}>Meeting</span>
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.off}`} title="Asked for this day off (a request). Older weeks without the reason show Unavailable.">Asked off</span>
-        <span class="lv-sw" style=${`background:${SHIFT_COLORS.pref}`} title="A standing preference: a weekday they can't work, an off weekend">Prefers off</span>
+        <span class="lv-sw" style=${`background:${SHIFT_COLORS.pref}`} title="A standing preference: a preferred day off, an off weekend">Prefers off</span>
+        <span class="lv-sw" style=${`background:${SHIFT_COLORS.unavail}`} title="An Unavailable day from Driver preferences (school, second job…) — never scheduled by the build">⛔ Unavailable</span>
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.mark}`}>Called out / No-show</span>
         <span class="lv-sw" style="background:transparent;border:2px solid #9aa3b2" title="Their shift after they left the company — the slot is open">Left the company</span>
         <span class="lv-sw lv-sw-route">Has a route (Route Tracker)</span>
