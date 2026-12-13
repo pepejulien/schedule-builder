@@ -54,6 +54,17 @@ eq('shared key: only the exact one', [by['Sam Lee'].active, by['Sam J Lee'].acti
 eq('left: not active', by['Gone Away'].active, false);
 eq('sorted', m.map((r) => r.name), ['Aaron Bell', 'Bea Cole', 'Gone Away', 'Sam J Lee', 'Sam Lee', 'Sylvia Slate']);
 ok('input not changed', !('active' in cur[0]));
+{
+  // being let go (2026-12-13, Adam James Scott): on the list with pendingTerm -> not active; a rehire (hold cleared) is
+  const r = markActive([{ name: 'Adam James Scott', tier: null }, { name: 'Brandon Jeffrey Hines', tier: null }],
+    ['Adam James Scott', 'Brandon Jeffrey Hines', 'Pia Held'],
+    { 'Adam James Scott': { pendingTerm: true }, 'Brandon Jeffrey Hines': { pendingTerm: false }, 'Pia Held': { pendingTerm: true } });
+  const b = Object.fromEntries(r.map((x) => [x.name, x]));
+  eq('pending term: not active', [b['Adam James Scott'].active, b['Adam James Scott'].pendingTerm], [false, true]);
+  eq('rehire: active', [b['Brandon Jeffrey Hines'].active, 'pendingTerm' in b['Brandon Jeffrey Hines']], [true, false]);
+  eq('held, not on the roster: not a new hire', b['Pia Held'], { name: 'Pia Held', tier: null, active: false, pendingTerm: true });
+  eq('no info: as before', markActive([{ name: 'A B' }], ['A B'])[0].active, true);
+}
 
 // the export path: active drivers the file doesn't have (2026-10-22)
 {
@@ -65,6 +76,8 @@ ok('input not changed', !('active' in cur[0]));
   eq('missing: tid + hire date', m[0], { name: 'Alicia Marie Fogle', tid: 'T1', hire_date: '2026-10-20' });
   eq('no info yet: whole list', missingActive(['Ben Carter'], { drivers: ['Ben Carter', 'Zed New'], info: {} }, '2026-10-18').map((x) => x.name), ['Zed New']);
   eq('no active list: nothing', missingActive(['x'], null, '2026-10-18'), []);
+  eq('being let go: not added', missingActive([], { drivers: ['Pia Held', 'Zed New'], info: { 'Pia Held': { pendingTerm: true }, 'Zed New': {} } }, '2026-10-18')
+    .map((x) => x.name), ['Zed New']);
   const av = { drivers: [{ name: 'Ben Q Carter', days: {} }], rosterNames: ['Ben Q Carter'], counts: { drivers: 1, unavail: 0, seed: 0, meeting: 0 } };
   const w = withExtraDrivers(av, m, '2026-10-18');
   eq('rows added', w.rosterNames, ['Ben Q Carter', 'Alicia Marie Fogle', 'Kyle Stanley Hickman']);

@@ -57,6 +57,13 @@ eq('gone for the whole week', goneForWeek(['Alex Keller', 'Austin Edward Bowen',
   ['Austin Edward Bowen']);
 eq('end date before the Sunday = gone', goneForWeek(['Dana Leaving'], active, '2026-11-29'), ['Dana Leaving']);
 {
+  // being let go, no last day (2026-12-13): gone for the build; a shared first|last with someone working matches nobody
+  const a2 = { drivers: ['Adam James Scott', 'Sam Lee', 'Sam B Lee', 'Dana Leaving'],
+    info: { 'Adam James Scott': { pendingTerm: true }, 'Sam Lee': { pendingTerm: true }, 'Sam B Lee': {},
+      'Dana Leaving': { pendingTerm: true, endDate: '2026-11-25' } } };
+  eq('pending term = gone', goneForWeek(['Adam Scott', 'Sam Lee', 'Sam X Lee', 'Dana Leaving'], a2, '2026-11-22'), ['Adam Scott', 'Sam Lee']);
+}
+{
   const roster = ['Alex Keller', 'Austin Edward Bowen'];
   const w = {
     week: { num: 48, startISO: '2026-11-22', label: 'Week 48' },

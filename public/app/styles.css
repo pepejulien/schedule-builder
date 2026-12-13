@@ -744,6 +744,8 @@ html.jajb-dark button.cx-count, html.jajb-dark .cx-says b { color: #f0b860; }
 .dv-row:focus-visible { outline: 2px solid var(--navy); outline-offset: -2px; }
 .dv-name { font-weight: 600; min-width: 170px; }
 .dv-chips { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.dv-former > .dv-row { opacity: .55; }
+.dv-name .chip { font-weight: 500; font-size: 11px; padding: 1px 7px; vertical-align: 1px; }
 .dv-list .small, .dv-ed .small, .dv-add .small { font-size: 12.5px; }
 .dv-note-txt { flex-basis: 100%; padding-left: 182px; }
 .dv-ed { padding: 14px 16px 12px; background: #fbfbfd; border-top: 1px solid var(--line); }

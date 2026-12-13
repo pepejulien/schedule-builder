@@ -36,6 +36,13 @@ const sundayOf = (iso) => shift(iso, -parseISODate(iso).getDay());
 const dayLabel = (iso) => `${DAYS[parseISODate(iso).getDay()]} ${md(iso)}`;
 const AHEAD = 12;   // weeks past this one, as on the Live board
 
+// People who left (2026-12-13, Adam James Scott): off the cloud's active list (former, Amazon offboarded, not on
+// the roster) or being let go (pendingTerm) — loadDriverRoster marks them active: false. Their preferences stay
+// saved (a rehire gets them back); the list hides them unless "Show former" is on, kept on this device.
+const FORMER_KEY = 'dv_show_former';
+const readFormer = () => { try { return localStorage.getItem(FORMER_KEY) === '1'; } catch { return false; } };
+const saveFormer = (v) => { try { if (v) localStorage.setItem(FORMER_KEY, '1'); else localStorage.removeItem(FORMER_KEY); } catch { /* private window */ } };
+
 // One-off days off for weeks not built yet (the Live board's future weeks show them as "Asked off").
 // Saved right away, apart from the editor's Save button. Published weeks use the Live board instead.
 function DaysOff({ name }) {
@@ -306,7 +313,8 @@ function Editor({ name, pref, onSaved, onClose }) {
 export function Drivers() {
   const deepLink = useStore((s) => s.driversOpen);
   const [loading, setLoading] = useState(true);
-  const [roster, setRoster] = useState([]);        // [{name}]
+  const [roster, setRoster] = useState([]);        // [{name, former?}]
+  const [showFormer, setShowFormer] = useState(readFormer);
   const [prefs, setPrefs] = useState({});          // name -> Pref
   const ids = useRef(null);                        // lib/driver-identity.js driverIds (renamed drivers, #1714)
   const [extra, setExtra] = useState([]);          // typed names not on the roster
@@ -326,7 +334,8 @@ export function Drivers() {
       // everyone active (2026-10-09), plus anyone who left but still has preferences saved
       try { names = await loadDriverRoster({ active: true }); } catch { names = []; }
       const hasPref = new Set(Object.keys(doc.drivers).map(fold));
-      names = names.filter((r) => r.active !== false || hasPref.has(fold(r.name)));
+      names = names.filter((r) => r.active !== false || hasPref.has(fold(r.name)))
+        .map((r) => ({ name: r.name, former: r.active === false }));
       if (!names.length) names = Object.keys(doc.drivers).sort((a, b) => a.localeCompare(b)).map((name) => ({ name }));
       if (!live) return;
       setPrefs(doc.drivers);
@@ -370,9 +379,12 @@ export function Drivers() {
   const onSaved = (doc) => { setPrefs(renamePrefs(doc, ids.current).drivers); setOpen(null); };
 
   const qq = fold(q);
+  const former = new Set(roster.filter((r) => r.former).map((r) => r.name));
+  const shown = allNames().filter((n) => showFormer || !former.has(n));
   const rows = allNames().filter((n) => n === open
-    || ((!qq || fold(n).includes(qq)) && (!onlyPrefs || normPref(prefOf(n)))));
-  const nWith = allNames().filter((n) => normPref(prefOf(n))).length;
+    || (shown.includes(n) && (!qq || fold(n).includes(qq)) && (!onlyPrefs || normPref(prefOf(n)))));
+  const nWith = shown.filter((n) => normPref(prefOf(n))).length;
+  const toggleFormer = (v) => { setShowFormer(v); saveFormer(v); };
 
   const add = (e) => {
     e.preventDefault();
@@ -386,6 +398,8 @@ export function Drivers() {
       <input type="text" class="dv-search" placeholder="Search a name" value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search a name" />
       <label class="dv-check"><input type="checkbox" checked=${onlyPrefs} onChange=${(e) => setOnlyPrefs(e.target.checked)} />
         Only drivers with preferences${loading ? '' : ` (${nWith})`}</label>
+      ${!loading && former.size ? html`<label class="dv-check" data-spark="show-former"><input type="checkbox" checked=${showFormer}
+        onChange=${(e) => toggleFormer(e.target.checked)} /> Show former (${former.size})</label>` : ''}
     </div>
 
     ${loading ? html`<div class="dv-loading"><${Spinner}/> Loading drivers…</div>` : html`
@@ -394,10 +408,11 @@ export function Drivers() {
         const chips = prefSummary(p);
         const isOpen = n === open;
         const toggle = () => setOpen(isOpen ? null : n);
-        return html`<div class=${'dv-item' + (isOpen ? ' open' : '')} data-dv=${fold(n)} key=${n}>
+        const gone = former.has(n);
+        return html`<div class=${'dv-item' + (isOpen ? ' open' : '') + (gone ? ' dv-former' : '')} data-dv=${fold(n)} key=${n}>
           <div class="dv-row" role="button" tabIndex="0" aria-expanded=${isOpen} onClick=${toggle}
             onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}>
-            <span class="dv-name">${n}</span>
+            <span class="dv-name">${n}${gone ? html` <span class="chip gray" title="No longer with us (former, offboarded or being let go on the roster) — preferences kept in case they come back">Former</span>` : ''}</span>
             <span class="dv-chips">${chips.length
               ? chips.map((c) => html`<span class="chip blue">${c}</span>`)
               : html`<span class="muted small">No preferences</span>`}</span>

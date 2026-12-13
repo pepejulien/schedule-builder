@@ -35,10 +35,17 @@ export function inactiveIndex(active) {
 }
 
 // The weekly build (Amazon's availability export): the names gone for the whole week — offboarded /
-// former, or their end date before its Sunday. -> [name]   (pure)
+// former, or their end date before its Sunday; and (2026-12-13) someone being let go (driverInfo.pendingTerm, no
+// last day on file — a last day is handled by the end-date rules). -> [name]   (pure)
 export function goneForWeek(names, active, weekStartISO) {
   const gone = inactiveIndex(active);
-  return (names || []).filter((n) => gone(n, '', weekStartISO));
+  const info = (active && active.info) || {};
+  const isHeld = (n) => !!(info[n] && info[n].pendingTerm === true && !info[n].endDate);
+  const held = new Set(), heldFl = new Set();
+  for (const n of Object.keys(info)) if (isHeld(n)) { held.add(fold(n)); if (flKey(n)) heldFl.add(flKey(n)); }
+  // a first|last someone still working shares matches nobody (never a guess against someone)
+  for (const n of (active && active.drivers) || []) if (!isHeld(n)) heldFl.delete(flKey(n));
+  return (names || []).filter((n) => gone(n, '', weekStartISO) || held.has(fold(n)) || heldFl.has(flKey(n)));
 }
 
 // ... and the ones whose last day falls inside the week (2026-11-22, card #1733): here on its Sunday, gone by

@@ -110,6 +110,7 @@ export function missingActive(rosterNames, active, weekStartISO) {
     const i = info[name] || {};
     const hire = String(i.hireDate || '').slice(0, 10);
     if (end && hire && hire > end) continue;
+    if (i.pendingTerm === true) continue;           // being let go (2026-12-13)
     out.push({ name, tid: String(i.tid || ''), hire_date: hire });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));

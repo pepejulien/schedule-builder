@@ -263,7 +263,10 @@ export const personKey = (s) => {
 // Each roster entry gets active: true / false; an active name nobody on the roster matches is added
 // (a new hire) with active: true and isNew: true. A name on the roster keeps its spelling (the
 // schedule, the prefs doc and Route Tracker already use it). Pure, for the tests.
-export function markActive(roster, list) {
+// info = the list's driverInfo (2026-12-13, Adam James Scott): someone being let go (pendingTerm, the roster's
+// hold — never with a last day) is on the list but not working: active: false, pendingTerm: true. A rehire's
+// hold is cleared on the roster, so they read active again.
+export function markActive(roster, list, info = {}) {
   const out = roster.map((r) => ({ ...r, active: false }));
   const byKey = new Map(), dup = new Set();
   for (const r of out) {
@@ -276,9 +279,10 @@ export function markActive(roster, list) {
     const exact = out.find((r) => fold(r.name) === fold(n));
     const k = personKey(n);
     const hit = exact || (!dup.has(k) ? byKey.get(k) : null);
-    if (hit) hit.active = true;
+    const held = !!(info && info[raw] && info[raw].pendingTerm === true);
+    if (hit) Object.assign(hit, held ? { active: false, pendingTerm: true } : { active: true });
     else {
-      const add = { name: n, tier: null, active: true, isNew: true };
+      const add = held ? { name: n, tier: null, active: false, pendingTerm: true } : { name: n, tier: null, active: true, isNew: true };
       out.push(add);
       if (!byKey.has(k)) byKey.set(k, add); else dup.add(k);
     }
@@ -291,13 +295,13 @@ export function markActive(roster, list) {
 // Firebase: the newest published week's drivers; Netlify: this build's availability roster.
 // Either way plus everyone in the prefs doc. A read that fails just leaves those names out.
 // { active: true } (2026-10-09): also read the cloud's active list (dispatch/lists, the one the
-// dispatch report uses) and mark everyone active / not (markActive) — new hires come in from it.
-// No `active` field on any entry = the active list couldn't be read.
+// dispatch report uses) and mark everyone active / not (markActive) — new hires come in from it;
+// someone being let go is active: false, pendingTerm: true (2026-12-13). No `active` field on any entry = the active list couldn't be read.
 export async function loadDriverRoster({ active = false } = {}) {
   let activeP = Promise.resolve(null);
   const idsP = active ? loadDriverIds() : Promise.resolve(null);     // Transporter IDs + old names (#1714)
   if (active) {
-    try { const api = await import('../api.js'); activeP = api.activeDriversOnce(); } catch { /* no list */ }
+    try { const api = await import('../api.js'); activeP = api.activeListOnce(); } catch { /* no list */ }
   }
   const by = new Map();
   const add = (name, tier, tid) => {
@@ -337,5 +341,5 @@ export async function loadDriverRoster({ active = false } = {}) {
   const roster = [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
   let list = null;
   try { list = await activeP; } catch { list = null; }
-  return list ? markActive(roster, list) : roster;
+  return list ? markActive(roster, list.drivers, list.info) : roster;
 }
