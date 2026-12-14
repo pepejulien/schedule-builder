@@ -85,9 +85,61 @@ export function scheduleStatus(summary, name, date) {
   return what ? { state: 'scheduled', what } : { state: 'off', what: '' };
 }
 
+// --- A shift picked up through a drivers' trade (idea from Misty, 2026-12-14): someone who asked off and then took
+// another driver's give-away / backup / swap that day is on the Live schedule because of it — not a mistake.
+// trades = applied driver_trades rows (jajb.js watchDriverTrades: {giver: {tid, name}, date, status, deal: {kind,
+// taker: {tid, name}, date? (a swap: the taker's own day)}, agreedAt, appliedAt}, times ms or ISO). Read only.
+const msOf = (v) => (typeof v === 'number' ? v : v ? Date.parse(v) : NaN);
+const NY_TIME = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'numeric',
+  day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// "Mon 12/14 10:57 AM" in the station's time (New York); '' for none
+export function stationTime(at) {
+  const ms = msOf(at);
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const p = Object.fromEntries(NY_TIME.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return `${p.weekday} ${p.month}/${p.day} ${p.hour}:${p.minute} ${p.dayPeriod}`;
+}
+const tidOf = (p) => String((p && p.tid) || '').trim().toUpperCase();
+// The applied trade that put this driver on `date` -> {from: the other driver's name, at (ms), after: picked up after
+// asking off (asked = the day off's at)} | null. The driver now working the date: the taker on the post's own day;
+// in a swap, the giver on the taker's day (deal.date). Transporter ID first, the name (current name, #1714) as fallback.
+export function pickupOf(trades, { name, tid, date, asked, ids } = {}) {
+  const me = (p) => {
+    if (!p) return false;
+    if (tidOf(p) && String(tid || '').trim()) return tidOf(p) === String(tid).trim().toUpperCase();
+    return fold(currentName(ids, p.name, p.tid)) === fold(name) || fold(p.name) === fold(name);
+  };
+  let best = null;
+  for (const t of trades || []) {
+    if (!t || t.status !== 'applied' || !t.deal) continue;
+    const d = t.deal;
+    const mine = t.date === date && me(d.taker) ? t.giver
+      : d.kind === 'swap' && d.date === date && me(t.giver) ? d.taker : null;
+    if (!mine) continue;
+    const at = msOf(t.agreedAt) || msOf(t.appliedAt) || 0;
+    if (!best || at > best.at) best = { from: (mine && (mine.name || mine.tid)) || 'another driver', at };
+  }
+  if (!best) return null;
+  const a = msOf(asked);
+  return { ...best, after: Number.isFinite(a) && best.at > a };
+}
+// scheduleStatus, then a 'scheduled' that came from a pickup turns 'pickup' {state, what, from, at, after}
+export function liveStatus(summary, row, trades, ids) {
+  const st = scheduleStatus(summary, row.name, row.day);
+  if (st.state !== 'scheduled' || !trades) return st;
+  const p = pickupOf(trades, { name: row.name, tid: row.tid, date: row.day, asked: row.at, ids });
+  return p ? { ...st, state: 'pickup', ...p } : st;
+}
+// The badge's words: "Picked up from Michele Marie Reed · Mon 12/14 10:57 AM (10:45 AM backup) · picked up after asking off"
+export function pickupText(s) {
+  const when = stationTime(s.at);
+  return `Picked up from ${s.from}${when ? ` · ${when}` : ''}${s.what ? ` (${s.what})` : ''}${s.after ? ' · picked up after asking off' : ''}`;
+}
+
 // Every day off in [from, to] (source: 'all' | 'app' | 'office'), each with its source and Live status:
-// [{key, week, name, day, note, by, at, src, status}] by date, then name.
-export function requestRows(offByWeek, smByWeek, { from, to, source = 'all' } = {}) {
+// [{key, week, name, tid, day, note, by, at, src, status}] by date, then name. trades / ids (optional): a shift the
+// driver picked up through an applied trade is status 'pickup' instead of 'scheduled' (liveStatus).
+export function requestRows(offByWeek, smByWeek, { from, to, source = 'all', trades, ids } = {}) {
   const out = [];
   for (const [week, docs] of Object.entries(offByWeek || {})) {
     const end = shiftISO(week, 6);
@@ -97,8 +149,9 @@ export function requestRows(offByWeek, smByWeek, { from, to, source = 'all' } = 
       const src = sourceOf(t);
       if ((source === 'app' && !src.app) || (source === 'office' && src.app)) continue;
       // filedAs: still under a renamed driver's old name (renameOffByWeek) — Remove goes to that record
-      out.push({ key: `${t.day}|${t.filedAs || t.name}`, week, name: t.name, day: t.day, note: String(t.note || '').trim(),
-        by: t.by || '', at: t.at || null, src, status: scheduleStatus((smByWeek || {})[week], t.name, t.day),
+      out.push({ key: `${t.day}|${t.filedAs || t.name}`, week, name: t.name, ...(t.tid ? { tid: t.tid } : {}), day: t.day,
+        note: String(t.note || '').trim(), by: t.by || '', at: t.at || null, src,
+        status: liveStatus((smByWeek || {})[week], { name: t.name, tid: t.tid, day: t.day, at: t.at }, trades, ids),
         ...(t.filedAs ? { filedAs: t.filedAs } : {}) });
     }
   }
@@ -133,14 +186,15 @@ export function groupByDay(rows, smByWeek, today, newestFirst = false) {
 // Drivers who asked off but are still on the Live schedule, from today through the next 13 days:
 // {drivers: how many different drivers, groups: [{date, label, names}]} (the alert line and the nav badge).
 // reviews (optional): an approved day-off review whose day didn't go on the schedule counts too.
-export function conflictsOf(offByWeek, smByWeek, today, reviews) {
+// trades / ids (optional): a shift the driver picked up through a trade isn't a conflict (liveStatus).
+export function conflictsOf(offByWeek, smByWeek, today, reviews, trades, ids) {
   const { from, to } = rangeOf(today, 'next');
-  const rows = requestRows(offByWeek, smByWeek, { from, to });
+  const rows = requestRows(offByWeek, smByWeek, { from, to, trades, ids });
   const have = new Set(rows.map((r) => `${r.day}|${fold(r.name)}`));
   for (const r of reviews || []) {
     if (!r || r.status !== 'approved' || !r.day || r.day < from || r.day > to || have.has(`${r.day}|${fold(r.name)}`)) continue;
     have.add(`${r.day}|${fold(r.name)}`);
-    rows.push({ name: r.name, day: r.day, status: scheduleStatus((smByWeek || {})[r.week || sundayOf(r.day)], r.name, r.day) });
+    rows.push({ name: r.name, day: r.day, status: liveStatus((smByWeek || {})[r.week || sundayOf(r.day)], r, trades, ids) });
   }
   rows.sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : x.name.localeCompare(y.name)));
   const hit = rows.filter((r) => r.status.state === 'scheduled');
@@ -453,6 +507,7 @@ export function liveWorking(summary, activeNames, date) {
 // {show: 'all'|'off'|'vet'|'vto', driver, counts: 'requested'|'weekly'|'both'} ("Days off" includes the
 // reviews and the off counts; VET / VTO don't).
 // src = {offByWeek, smByWeek, offers: schedule_offers rows, takesById: {offerId: takes | undefined}, reviews,
+//        trades: driver_trades rows (a shift picked up through an applied trade: status 'pickup', not a conflict),
 //        ids: the roster's driver ids (driver-identity driverIds) so a take under an old name is found by the current one,
 //        blocked: {day: entry}, prefs: Driver preferences doc, activeNames: the active roster's names}.
 //   blocked  the day's blocked entry ({reason, by, at}) or null — whatever the filter
@@ -484,7 +539,7 @@ export function dayViews(from, to, src, filter = {}) {
       working: liveWorking((s.smByWeek || {})[sundayOf(d)], s.activeNames, d) };
   }
   if (show === 'all' || show === 'off') {
-    for (const r of requestRows(s.offByWeek, s.smByWeek, { from, to })) {
+    for (const r of requestRows(s.offByWeek, s.smByWeek, { from, to, trades: s.trades, ids: s.ids })) {
       if (out[r.day] && driverMatch(r.name, driver)) out[r.day].offs.push(r);
     }
     for (const r of s.reviews || []) {
@@ -498,7 +553,7 @@ export function dayViews(from, to, src, filter = {}) {
         const same = v.offs.find((x) => fold(x.name) === fold(r.name));
         if (same) { same.approvedBy = r.decidedBy || ''; same.review = r; continue; }
         v.offs.push({ key: `${r.day}|${r.name}|review`, week, name: r.name, day: r.day, note: String(r.note || '').trim(),
-          by: APP_BY, at: r.at || null, src: sourceOf({ by: APP_BY }), status: live,
+          by: APP_BY, at: r.at || null, src: sourceOf({ by: APP_BY }), status: liveStatus((s.smByWeek || {})[week], r, s.trades, s.ids),
           approvedBy: r.decidedBy || '', review: r, fromReview: true });
       }
     }

@@ -976,6 +976,9 @@ button.of-dayline:hover { background: #fff7f1; color: #c0603a; }
 .rq-st.bad { color: var(--err); }
 .rq-st.ok { color: var(--ok); }
 .rq-st.na { color: var(--muted2); font-weight: 500; }
+/* a shift the driver picked up through a trade (2026-12-14): info, not a problem — it wraps (long words) */
+.rq-st.swap { color: #2f4a80; background: rgba(47,74,128,.1); border-radius: 8px; padding: 2px 8px; white-space: normal; max-width: 60%; }
+@media (max-width: 600px) { .rq-st.swap { max-width: none; } }
 button.rq-x { padding: 2px 8px; color: var(--muted2); }
 button.rq-x:hover { color: var(--err); }
 @media (max-width: 600px) { .rq-row { flex-wrap: wrap; } .rq-who { flex-basis: 100%; } }

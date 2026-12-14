@@ -6,6 +6,7 @@ import {
   monthOf, shiftMonth, longDate, monthGrid, driverMatch, dayViews,
   refusedText, pendingReviews, reviewsWaiting, applyProblem, denyReason, weekPublished, reviewActions, CALL_OFF_WHY, PUBLISHED_NOTE,
   BLOCKED_WARN, blockReason, blockedOf, unavailRule, standingUnavailable, OFF_MODES, offMode, offCounts, offChip, bothLine, liveWorking,
+  stationTime, pickupOf, pickupText,
 } from '../public/app/live/requests-model.js';
 
 let pass = 0, fail = 0;
@@ -313,6 +314,40 @@ eq('dayViews: the mode decides the count chip (default Requested); no Live-sched
 eq('dayViews: working for context only', dayViews('2026-10-20', '2026-10-20', SRC5)['2026-10-20'].working, 3);
 eq('dayViews: driver filter on the weekly list', dayViews('2026-10-20', '2026-10-20', SRC5, { counts: 'weekly', driver: 'kim' })['2026-10-20'].counts.weekly.map((u) => u.name), ['Kim Pref']);
 eq('dayViews: VET / VTO only -> no counts', [dayViews('2026-10-20', '2026-10-20', SRC5, { show: 'vet', counts: 'both' })['2026-10-20'].counts, chipsOf({ show: 'vet', counts: 'both' })], [null, []]);
+
+// --- a shift picked up through a drivers' trade (Misty's idea, 2026-12-14): Mark asked Fri Dec 18 off on Wed 12/9,
+// then took Michele's 10:45 AM backup on Mon 12/14 (driver_trades xnqIk8EjZbFolfk5C0sI)
+const DW = '2026-12-13', FRI = '2026-12-18';
+const SM6 = { [DW]: week(DW, { 'Mark Christian Barker': { Fri: '10:45 AM Backup' }, 'Ann Still': { Fri: '10:45 AM' },
+  'Sam Swap': { Thu: '11:05 AM' } }) };
+const OFF6 = { [DW]: {
+  [`${FRI}|Mark Christian Barker`]: { name: 'Mark Christian Barker', tid: 'AIJ8GCPWCPV4O', day: FRI, by: APP_BY, at: '2026-12-10T00:31:00Z' },
+  [`${FRI}|Ann Still`]: { name: 'Ann Still', day: FRI, by: APP_BY, at: '2026-12-10T00:31:00Z' },
+  [`2026-12-17|Sam Swap`]: { name: 'Sam Swap', day: '2026-12-17', by: 'Jose A Julien', at: '2026-12-15T12:00:00Z' } } };
+const MARK_TRADE = { id: 'xnqIk8EjZbFolfk5C0sI', status: 'applied', date: FRI, week: DW, role: 'backup', wave: '10:45 AM',
+  giver: { tid: 'A1MICHELE', name: 'Michele Marie Reed' }, deal: { kind: 'backup', taker: { tid: 'AIJ8GCPWCPV4O', name: 'Mark Christian Barker' } },
+  agreedAt: Date.parse('2026-12-14T15:57:00Z'), appliedAt: Date.parse('2026-12-14T15:58:00Z') };
+// a swap: Sam gave Kay his Fri, took Kay's Thu (deal.date) — on Thu Sam is the one now working
+const SWAP = { status: 'applied', date: FRI, week: DW, giver: { tid: 'T_SAM', name: 'Sam Swap' },
+  deal: { kind: 'swap', taker: { tid: 'T_KAY', name: 'Kay Other' }, date: '2026-12-17', week: DW, wave: '11:05 AM' }, agreedAt: '2026-12-14T13:00:00Z' };
+const TR6 = [MARK_TRADE, SWAP, { ...MARK_TRADE, status: 'refused', deal: { ...MARK_TRADE.deal, taker: { tid: 'X', name: 'Ann Still' } } }];
+eq('stationTime: New York time', [stationTime(MARK_TRADE.agreedAt), stationTime('2026-07-01T16:05:00Z'), stationTime(0)], ['Mon 12/14 10:57 AM', 'Wed 7/1 12:05 PM', '']);
+const rows6 = requestRows(OFF6, SM6, { trades: TR6 });
+const st6 = Object.fromEntries(rows6.map((r) => [r.name, r.status]));
+eq('pickup: Mark picked up Michele\'s backup after asking off', st6['Mark Christian Barker'],
+  { state: 'pickup', what: '10:45 AM backup', from: 'Michele Marie Reed', at: MARK_TRADE.agreedAt, after: true });
+eq('pickup: the badge words', pickupText(st6['Mark Christian Barker']),
+  'Picked up from Michele Marie Reed · Mon 12/14 10:57 AM (10:45 AM backup) · picked up after asking off');
+eq('pickup: no applied trade (a refused one) keeps the red flag', st6['Ann Still'], { state: 'scheduled', what: '10:45 AM' });
+eq('pickup: a swap — the giver works the taker\'s day; asked after the deal', [st6['Sam Swap'].state, st6['Sam Swap'].from, st6['Sam Swap'].after], ['pickup', 'Kay Other', false]);
+eq('pickup: without trades nothing changes', requestRows(OFF6, SM6).map((r) => r.status.state), ['scheduled', 'scheduled', 'scheduled']);
+eq('pickup: tid wins over the name', [pickupOf(TR6, { name: 'Mark Christian Barker', tid: 'OTHERTID', date: FRI }),
+  pickupOf(TR6, { name: 'Somebody Else', tid: 'aij8gcpwcpv4o', date: FRI }).from, pickupOf(TR6, { name: 'mark christian barker', date: FRI }).from],
+  [null, 'Michele Marie Reed', 'Michele Marie Reed']);
+const V6 = dayViews('2026-12-17', FRI, { offByWeek: OFF6, smByWeek: SM6, trades: TR6 })[FRI];
+eq('pickup: the day panel row, conflict chip only for the real one, off count unchanged',
+  [V6.offs.map((r) => r.status.state), V6.chips.map((c) => c.text)], [['scheduled', 'pickup'], ['⊘ 1 sched', '✓ 2 req']]);
+eq('pickup: not in the alert', conflictsOf(OFF6, SM6, '2026-12-14', [], TR6).groups, [{ date: FRI, label: 'Fri Dec 18', names: ['Ann Still'] }]);
 
 console.log(`requests_test: ${pass} passed, ${fail} failed`);
 if (fail) { for (const f of fails) console.log('  FAIL ' + f); process.exit(1); }

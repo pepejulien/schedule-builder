@@ -15,7 +15,7 @@ import { setState, toast, useStore } from '../store.js';
 import { Banner, Spinner } from '../ui.js';
 import { canLive, canTimeoff, watchTimeoff, saveTimeoff, clearTimeoff, liveWeeks, liveWeek, watchLiveWeek,
   watchLiveSummary, canWatchSummary, canOffers, watchOffers, canReviews, watchReviews, decideReview,
-  canBlocks, watchBlocked, blockDay, unblockDay, activeListOnce, watchLocks } from '../api.js';
+  canBlocks, watchBlocked, blockDay, unblockDay, activeListOnce, watchLocks, canTrades, watchTrades } from '../api.js';
 import { loadDriverRoster, loadDriverPrefs } from '../lib/driver-prefs.js';
 import { inactiveIndex } from '../lib/inactive.js';
 import { toISODate } from '../lib/weeks.js';
@@ -24,7 +24,7 @@ import { dayLabel, offerDays } from './offers-model.js';
 import { fold, shiftISO, sundayOf, rangeOf, weeksBetween, askedLabel, conflictsOf,
   monthOf, shiftMonth, longDate, monthGrid, dayViews, refusedText, reviewsWaiting, applyProblem, denyReason,
   reviewActions, CALL_OFF_WHY, BLOCKED_WARN, BLOCK_REASON_MAX, blockReason, blockedOf, offMode, bothLine, withoutGone,
-  renameOffByWeek, renameReviews, oldNames } from './requests-model.js';
+  renameOffByWeek, renameReviews, oldNames, pickupText } from './requests-model.js';
 import { loadDriverIds, oldNameLine } from '../lib/driver-identity.js';
 
 // Drivers who left (2026-11-22, card #1511): the roster's active list, read once for the page and the nav badge
@@ -109,6 +109,10 @@ function makeFeed(watch) {
 const subOff = makeFeed((week, cb) => watchTimeoff(week, (d) => cb(d && typeof d === 'object' ? d : null)));
 const subSm = makeFeed(watchSummary);
 const subOffers = makeFeed((week, cb) => watchOffers(week, cb));
+// the drivers' trades of a week (+ swaps whose other day is in it): a shift picked up through one isn't
+// "still scheduled" (2026-12-14) — null = can't be read (the red flags stay as they are)
+const subTrades = makeFeed((week, cb) => watchTrades(week, cb));
+const tradesOf = (map) => Object.values(map).flatMap((x) => (Array.isArray(x) ? x : []));
 // locked days of a week (only for the "filed under an old name" warning, #1714)
 const subLocks = makeFeed((week, cb) => watchLocks(week, cb));
 // day-off reviews for a day range: key "from|to" ('' = no bound)
@@ -137,8 +141,9 @@ export function useConflictCount() {
   const rk = `${today}|`;
   const rv = useFeed(subReviews, canLive() && canReviews() ? [rk] : []);
   const ids = useIds();                                         // a renamed driver's old name is theirs (#1714)
+  const tr = useFeed(subTrades, canTrades() ? weeks : []);      // a shift picked up through a trade isn't a conflict
   const open = withoutGone(renameOffByWeek(off, ids), renameReviews(rv[rk], ids), useGone(), today);     // drivers who left don't count (2026-11-22)
-  return conflictsOf(open.off, sm, today, open.reviews).drivers + reviewsWaiting(open.reviews, today).n;
+  return conflictsOf(open.off, sm, today, open.reviews, tradesOf(tr), ids).drivers + reviewsWaiting(open.reviews, today).n;
 }
 
 // "+ Add a day off": a driver (the roster, or any typed name, as on Driver preferences), a date, a note.
@@ -206,6 +211,7 @@ function AddDayOff({ date: date0, names, onDone, blocked }) {
 
 const STATUS = {
   scheduled: (s) => ({ cls: 'bad', text: `still scheduled ${s.what}` }),
+  pickup: (s) => ({ cls: 'swap', text: `⇄ ${pickupText(s)}` }),
   off: () => ({ cls: 'ok', text: 'off ✓' }),
   unbuilt: () => ({ cls: 'na', text: 'the build will use it' }),
   loading: () => ({ cls: 'na', text: '…' }),
@@ -232,7 +238,7 @@ function OffRow({ r, label }) {
       ${asked ? html`<span class="muted rq-asked">${asked}</span>` : ''}
       ${r.approvedBy ? html`<span class="muted rq-asked">approved by ${r.approvedBy}</span>` : ''}
     </div>
-    <span class=${'rq-st ' + s.cls}>${s.text}</span>
+    <span class=${'rq-st ' + s.cls} data-spark=${r.status.state === 'pickup' ? 'rq-pickup' : undefined}>${s.text}</span>
     ${r.fromReview ? html`<span class="rq-x-space"></span>` : html`<button class="ghost rq-x" title="Remove this day off" aria-label=${`Remove ${r.name}'s day off on ${label}`}
       disabled=${busy} onClick=${remove}>✕</button>`}
     ${r.review && applyProblem(r.review) ? html`<div class="rq-bad">${applyProblem(r.review)}</div>` : ''}
@@ -520,6 +526,7 @@ export function Requests() {
   const bk = useFeed(subBlocked, canLive() && canBlocks() ? [...new Set([rkMonth, bkSel])] : []);
   const blocked = { ...(bk[rkMonth] || {}), ...(bk[bkSel] || {}) };
   const lockWeeks = useFeed(subLocks, canLive() ? weeks.filter((w) => w >= sundayOf(today)) : []);
+  const trades = tradesOf(useFeed(subTrades, canTrades() ? weeks : []));
   useEffect(() => {
     if (!tap) return;
     if (window.innerWidth < 1000 && panelRef.current) panelRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -533,13 +540,13 @@ export function Requests() {
   // a renamed driver's days off / reviews under the old name count for the current one (#1714) — before withoutGone
   const open = withoutGone(renameOffByWeek(off, ids), renameReviews(reviews, ids), gone, today);
   const filedOld = oldNames(ids, { offByWeek: off, reviews, locksByWeek: lockWeeks, prefs }, today);
-  const src = { offByWeek: open.off, smByWeek: sm, offers, takesById, reviews: open.reviews, blocked, ids,
+  const src = { offByWeek: open.off, smByWeek: sm, offers, takesById, reviews: open.reviews, blocked, ids, trades,
     prefs: mode !== 'requested' ? prefs : null, activeNames: roster.length ? activeNames : null };
   const filter = { show, driver, counts: mode };
   const first = grid.cells[0].date, last = grid.cells[41].date;
   const views = dayViews(first, last, src, filter);
   const selView = (sel >= first && sel <= last ? views : dayViews(sel, sel, src, filter))[sel];
-  const c = conflictsOf(open.off, sm, today, open.reviews);
+  const c = conflictsOf(open.off, sm, today, open.reviews, trades, ids);
   const rw = reviewsWaiting(open.reviews, today);
   const loading = grid.weeks.some((w) => (canTimeoff() && off[w] === undefined) || (canOffers() && offerWeeks[w] === undefined));
   const failed = grid.weeks.some((w) => off[w] === null || offerWeeks[w] === null) || rv[rkMonth] === null || bk[rkMonth] === null;
