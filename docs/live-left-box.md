@@ -17,3 +17,14 @@
 > people). A shift that wasn't in `keys` (someone new left, a new open shift) keeps it folded but adds an orange
 > "+N new" chip; Show clears it. Signed out (no uid) = nothing remembered, shown.
 > Test: `node tests/left_hide_test.mjs` (with `inactive_test.mjs`, `left_midweek_test.mjs`, `alert_hide_test.mjs`).
+
+> **Only a positive sign someone left (2026-12-15, Misty's idea — Week 51's new hires Jade Alina Ybarra and Jamei
+> Darlene Myers sat in the box).** `lib/inactive.js inactiveIndex` used to call anyone missing from dispatch/lists
+> `drivers` gone ("roster"). A new hire isn't on that list until Amazon's People export shows them ACTIVE (roster_sync
+> only creates roster docs from ACTIVE rows), so new people landed in "Left the company". Now the Hub writes
+> dispatch/lists `leftInfo` {name: {tid, endDate, aliases}} — the roster's role-driver people who are `former` or
+> Amazon `offboarded` (discipline-engine-dashboard `dispatch_lists.py`) — and `api.js activeListOnce` hands it on as
+> `left`. Off `drivers` = gone only when the name matches a `leftInfo` entry (Transporter ID; else exact name / first|last /
+> alias, unless both sides have different TIDs). Not on Amazon yet, no roster record = still here. A list without
+> `leftInfo` (before the Hub shipped it) keeps the old rule. The same test feeds the build (goneForWeek), the Requests
+> page and "Add a driver to this week". Saved weeks are untouched — display / grouping only.

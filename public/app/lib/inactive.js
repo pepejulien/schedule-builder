@@ -7,11 +7,16 @@
 // whose driverInfo[name].endDate (when the Hub sends it) covers the last rule.
 // Never a guess against someone: no list (not read / not readable) = nobody is inactive, and a name
 // that matches anyone on the list by Transporter ID, exact name or first|last counts as on it.
+// Only a positive sign (2026-12-15, Misty's idea: two new hires of 12/15 showed under "Left the company"):
+// a new hire isn't on `drivers` until Amazon's People export lists them active, so "not on the list" alone
+// can't mean left. When dispatch/lists carries `leftInfo` {name: {tid, endDate, aliases}} (the roster's
+// drivers who are former or Amazon-offboarded), someone off `drivers` is gone only if they match an entry
+// there; anyone else (new, not on Amazon yet, no record) stays. A list written before that field = the old rule.
 
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const flKey = (s) => { const t = fold(s).replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean); return t.length ? t[0] + '|' + t[t.length - 1] : ''; };
 
-// active = activeListOnce()'s answer {drivers: [name], info: {name: {tid, hireDate, cert, endDate?}}} | null
+// active = activeListOnce()'s answer {drivers: [name], info: {name: {tid, hireDate, cert, endDate?}}, left?: {name: {tid}}} | null
 // -> (name, tid, dateISO) => false | {why: 'roster' | 'end', endDate?}   (pure)
 export function inactiveIndex(active) {
   if (!active || !Array.isArray(active.drivers) || !active.drivers.length) return () => false;
@@ -26,10 +31,28 @@ export function inactiveIndex(active) {
     keep(byFl, flKey(n));
     if (d.tid) keep(byTid, String(d.tid).trim().toUpperCase());
   }
+  // the positive sign: the roster's former / offboarded drivers (null = an older list without it -> the old rule)
+  const leftOf = active.left && typeof active.left === 'object' ? active.left : null;
+  const lTid = new Set(), lName = new Map(), lFl = new Map();   // name / first|last -> that entry's TID ('' = none)
+  for (const [n, d0] of Object.entries(leftOf || {})) {
+    const d = d0 && typeof d0 === 'object' ? d0 : {};
+    const lt = String(d.tid || '').trim().toUpperCase();
+    if (lt) lTid.add(lt);
+    for (const a of [n, ...(Array.isArray(d.aliases) ? d.aliases : [])]) {
+      if (!lName.has(fold(a))) lName.set(fold(a), lt);
+      if (flKey(a) && !lFl.has(flKey(a))) lFl.set(flKey(a), lt);
+    }
+  }
+  const left = (name, t) => {
+    if (!leftOf) return true;
+    if (t && lTid.has(t)) return true;
+    const lt = lName.has(fold(name)) ? lName.get(fold(name)) : lFl.get(flKey(name));
+    return lt !== undefined && (!t || !lt || lt === t);     // a different Transporter ID = someone else
+  };
   return (name, tid, dateISO) => {
     const t = String(tid || '').trim().toUpperCase();
     const end = t && byTid.has(t) ? byTid.get(t) : byName.has(fold(name)) ? byName.get(fold(name)) : byFl.get(flKey(name));
-    if (end === undefined) return { why: 'roster' };
+    if (end === undefined) return left(name, t) ? { why: 'roster' } : false;
     return end && dateISO && end < dateISO ? { why: 'end', endDate: end } : false;
   };
 }

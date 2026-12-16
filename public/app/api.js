@@ -420,7 +420,7 @@ export const canActiveRoster = canActual;
 export const activeDriversOnce = (ms, settle) => activeListOnce(ms, settle).then((x) => (x ? x.drivers : null));
 // The same list with each driver's {tid, hireDate} (2026-10-22, dispatch/lists.driverInfo: role
 // driver only — dispatch / management aren't in it; {} before the cloud wrote it).
-// -> {drivers: [name], info: {name: {tid, hireDate}}} | null
+// -> {drivers: [name], info: {name: {tid, hireDate}}, left?: {name: {tid, endDate, aliases}}} | null
 export function activeListOnce(ms = 6000, settle = 1500) {
   if (!canActiveRoster()) return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -430,7 +430,9 @@ export function activeListOnce(ms = 6000, settle = 1500) {
       done = true; clearTimeout(t); clearTimeout(quiet); setTimeout(() => un && un(), 0);
       const list = last && Array.isArray(last.drivers) ? last.drivers.filter((n) => typeof n === 'string' && n.trim()) : null;
       const info = last && last.driverInfo && typeof last.driverInfo === 'object' ? last.driverInfo : {};
-      resolve(list && list.length ? { drivers: list, info } : null);
+      // leftInfo (2026-12-15): the roster's former / offboarded drivers — lib/inactive.js's positive sign someone left
+      const left = last && last.leftInfo && typeof last.leftInfo === 'object' ? { left: last.leftInfo } : {};
+      resolve(list && list.length ? { drivers: list, info, ...left } : null);
     };
     const t = setTimeout(finish, ms);
     un = window.JAJB.watch('dispatch/lists', (d) => {

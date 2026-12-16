@@ -41,6 +41,25 @@ eq('empty list = nobody gone', inactiveIndex({ drivers: [], info: {} })('Austin 
   const g2 = inactiveIndex({ drivers: ['Sam Lee', 'Sam B Lee'], info: { 'Sam Lee': { endDate: '2026-01-01' }, 'Sam B Lee': {} } });
   eq('shared first|last, one with no end date', g2('Sam X Lee', '', '2026-11-22'), false);
 }
+{
+  // only a positive sign (2026-12-15, Misty: new hires of 12/15 under "Left the company"): with the Hub's leftInfo,
+  // off the list = gone only when the roster has them former / offboarded
+  const a3 = { ...active, left: { 'Austin Edward Bowen': { tid: 'AB7', endDate: '' },
+    'Carl Former': { tid: '', endDate: '2026-10-01', aliases: ['Carl Old'] } } };
+  const g3 = inactiveIndex(a3);
+  eq('new hire not on Amazon yet = still here', g3('Jade Alina Ybarra', '', '2026-12-16'), false);
+  eq('new hire with a TID = still here', g3('Jamei Darlene Myers', 'NEW1', '2026-12-16'), false);
+  eq('offboarded = gone', g3('Austin Edward Bowen', '', '2026-12-16'), { why: 'roster' });
+  eq('offboarded, first|last + TID', g3('Austin Bowen', 'ab7', '2026-12-16'), { why: 'roster' });
+  eq('left TID alone = gone', g3('Somebody Renamed', 'AB7', '2026-12-16'), { why: 'roster' });
+  eq('same name, other TID = someone else', g3('Austin Bowen', 'ZZ9', '2026-12-16'), false);
+  eq('former = gone', g3('Carl Former', '', '2026-12-16'), { why: 'roster' });
+  eq('former by an old name', g3('Carl Old', '', '2026-12-16'), { why: 'roster' });
+  eq('on the list beats leftInfo', g3('Alex Keller', '', '2026-12-16'), false);
+  eq('empty leftInfo = nobody gone by absence', inactiveIndex({ ...active, left: {} })('Austin Edward Bowen', '', '2026-12-16'), false);
+  eq('build: new hire kept, offboarded left out', goneForWeek(['Jade Alina Ybarra', 'Austin Edward Bowen', 'Alex Keller'], a3, '2026-12-13'),
+    ['Austin Edward Bowen']);
+}
 
 // ---- work cells ----
 ok('route is work', isWorkCell('10:05 AM'));
