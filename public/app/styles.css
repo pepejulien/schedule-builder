@@ -773,6 +773,50 @@ html.jajb-dark button.cx-count, html.jajb-dark .cx-says b { color: #f0b860; }
 .dv-key .chip { font-size: 11px; padding: 2px 8px; }
 .dv-unav-row { margin-top: 6px; flex-wrap: wrap; }
 .dv-unav-why { flex: 1 1 200px; max-width: 320px; }
+/* Each day (2026-12-17): one row of 7 tiles, a native select laid over each tile picks its status */
+.dv-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; max-width: 620px; }
+.dv-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 4px;
+  border-radius: 10px; border: 1px solid var(--line); background: #fff; cursor: pointer; transition: border-color .12s, background .12s; }
+.dv-tile:hover { border-color: #c9c9d1; }
+.dv-tile:focus-within { box-shadow: 0 0 0 3px rgba(36,55,98,.18); }
+.dv-tile select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.dv-tile-day { font-weight: 600; font-size: 13px; color: var(--ink); }
+.dv-tile-st, .dv-tile-sh { font-size: 11px; font-weight: 500; white-space: nowrap; }
+.dv-tile-sh { display: none; }
+.dv-tile.dv-work .dv-tile-sh { color: var(--ok); }
+.dv-tile.dv-like .dv-tile-sh { color: #2f4a80; }
+.dv-tile.dv-off .dv-tile-sh { color: var(--muted2); }
+.dv-tile.dv-unav .dv-tile-sh { color: #8a3413; }
+.dv-tile.dv-work .dv-tile-st { color: var(--ok); }
+.dv-tile.dv-like { background: #e8effb; border-color: #9fb6e0; }
+.dv-tile.dv-like .dv-tile-st { color: #2f4a80; }
+.dv-tile.dv-off { background: #f2f2f5; }
+.dv-tile.dv-off .dv-tile-day { color: var(--muted2); text-decoration: line-through; }
+.dv-tile.dv-off .dv-tile-st { color: var(--muted2); }
+.dv-tile.dv-unav { background: #fdebe3; border-color: #d98a68; }
+.dv-tile.dv-unav .dv-tile-day, .dv-tile.dv-unav .dv-tile-st { color: #8a3413; }
+.dv-why-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-width: 620px; }
+.dv-why { display: flex; align-items: center; gap: 8px; }
+.dv-why-day { font-weight: 600; font-size: 12.5px; color: #8a3413; min-width: 34px; }
+.dv-why .dv-unav-why { flex: 1; max-width: none; }
+.dv-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin: 10px 0 0; max-width: 620px; font-size: 12px; }
+.dv-legend dt { display: inline; font-weight: 600; color: var(--ink2); margin-right: 4px; }
+.dv-legend dd { display: inline; margin: 0; color: var(--muted); }
+.dv-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.dv-dot.dv-work { background: var(--ok); }
+.dv-dot.dv-like { background: #2f4a80; }
+.dv-dot.dv-off { background: #c4c4cc; }
+.dv-dot.dv-unav { background: #c4562b; }
+html.jajb-dark .dv-tile { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.12); }
+html.jajb-dark .dv-tile-day { color: #f5f5f7; }
+html.jajb-dark .dv-tile.dv-like { background: rgba(110,150,230,.16); border-color: rgba(110,150,230,.5); }
+html.jajb-dark .dv-tile.dv-like .dv-tile-st, html.jajb-dark .dv-tile.dv-like .dv-tile-sh { color: #a9c1f0; }
+html.jajb-dark .dv-tile.dv-unav .dv-tile-sh { color: #f0a687; }
+html.jajb-dark .dv-tile.dv-off { background: transparent; }
+html.jajb-dark .dv-tile.dv-unav { background: rgba(214,110,70,.16); border-color: rgba(214,110,70,.55); }
+html.jajb-dark .dv-tile.dv-unav .dv-tile-day, html.jajb-dark .dv-tile.dv-unav .dv-tile-st, html.jajb-dark .dv-why-day { color: #f0a687; }
+html.jajb-dark .dv-legend dt { color: #e5e5ea; }
+html.jajb-dark .dv-legend dd { color: #a1a1a6; }
 .dv-on { gap: 7px; font-size: 13px; color: var(--ink2); }
 .dv-grid .dv-check { padding-top: 8px; }
 .dv-note { width: 100%; max-width: 460px; }
@@ -794,6 +838,11 @@ html.jajb-dark button.cx-count, html.jajb-dark .cx-says b { color: #f0b860; }
 .dv-dl-msg { margin-top: 6px; color: var(--err); }
 @media (max-width: 600px) {
   .dv-grid { grid-template-columns: 1fr; gap: 4px; }
+  .dv-week { gap: 4px; }
+  .dv-tile { padding: 7px 2px; }
+  .dv-tile-st { display: none; }
+  .dv-tile-sh { display: block; font-size: 10.5px; }
+  .dv-legend { grid-template-columns: 1fr; }
   .dv-lab { padding-top: 10px; }
   .dv-name { min-width: 0; flex-basis: 100%; }
   .dv-note-txt { padding-left: 0; }

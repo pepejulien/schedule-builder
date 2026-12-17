@@ -129,6 +129,13 @@ function DaysOff({ name }) {
   </div>`;
 }
 
+// The four things a day can be for a driver, in the order the day picker lists them
+const DAY_STATES = {
+  work: { label: 'Can work', short: 'Work', help: 'Any normal work day.' },
+  like: { label: 'Likes', short: 'Likes', help: 'Can work, and would like to. A light nudge only.' },
+  off: { label: 'Day off', short: 'Off', help: 'Preferred day off. The build skips it; a 6-day week may still use it by hand.' },
+  unav: { label: 'Unavailable', short: "Can't", help: 'Never scheduled, not even in a 6-day week. Add the reason.' },
+};
 const MAX_ROW = [['1', '1 (every other day)'], ['2', '2 (2 on, 1 off)'], ['3', '3'], ['4', '4'], ['5', '5']];
 
 function formFrom(pref) {
@@ -175,20 +182,6 @@ function Editor({ name, pref, onSaved, onClose }) {
   const [f, setF] = useState(() => formFrom(pref));
   const [busy, setBusy] = useState(false);
   const set = (patch) => setF((x) => ({ ...x, ...patch }));
-  const toggleDay = (d) => (d in f.unavail ? null : f.days.includes(d)
-    ? set({ days: f.days.filter((x) => x !== d), likeDays: f.likeDays.filter((x) => x !== d) })
-    : set({ days: DAYS.filter((x) => x === d || f.days.includes(x)) }));
-  // An Unavailable day (2026-12-13) is always a day off; unmarking it leaves a Preferred day off (not a work day)
-  const toggleUnavail = (d) => {
-    const next = { ...f.unavail };
-    if (d in next) { delete next[d]; set({ unavail: next }); return; }
-    next[d] = '';
-    set({ unavail: next, days: f.days.filter((x) => x !== d), likeDays: f.likeDays.filter((x) => x !== d) });
-  };
-  const toggleLike = (d) => {
-    if (!f.days.includes(d)) return;
-    set({ likeDays: f.likeDays.includes(d) ? f.likeDays.filter((x) => x !== d) : DAYS.filter((x) => x === d || f.likeDays.includes(x)) });
-  };
   const toggleAlt = (d) => {
     const next = { ...f.altOff };
     if (next[d]) delete next[d]; else next[d] = nextDates(d)[0];
@@ -220,43 +213,38 @@ function Editor({ name, pref, onSaved, onClose }) {
   };
   const at = saved && saved.at ? new Date(saved.at) : null;
 
+  // One status per day (2026-12-17 redesign: one row instead of three rows of the same days)
+  const dayState = (d) => (d in f.unavail ? 'unav' : !f.days.includes(d) ? 'off'
+    : f.likeDays.includes(d) ? 'like' : 'work');
+  const setDayState = (d, s) => {
+    const unavail = { ...f.unavail };
+    if (s !== 'unav') delete unavail[d]; else if (!(d in unavail)) unavail[d] = '';
+    const days = s === 'work' || s === 'like' ? DAYS.filter((x) => x === d || f.days.includes(x)) : f.days.filter((x) => x !== d);
+    const likeDays = s === 'like' ? DAYS.filter((x) => x === d || f.likeDays.includes(x)) : f.likeDays.filter((x) => x !== d);
+    set({ unavail, days, likeDays });
+  };
+  const unavDays = DAYS.filter((d) => d in f.unavail);
+
   return html`<div class="dv-ed" onClick=${(e) => e.stopPropagation()}>
     <div class="dv-grid">
-      <div class="dv-lab">Days they can work</div>
+      <div class="dv-lab">Each day</div>
       <div data-spark="driver-days">
-        <div class="row dv-days">${DAYS.map((d) => {
-          const un = d in f.unavail;
-          const on = !un && f.days.includes(d);
-          return html`<label class=${'chip ' + (un ? 'dv-unav dv-dis' : on ? 'green' : 'gray dv-off')}
-            title=${un ? `Unavailable${f.unavail[d] ? ' — ' + f.unavail[d] : ''} (unmark it below)` : on ? 'Can work' : 'Preferred day off'}>
-            <input type="checkbox" class="dv-sr" checked=${on} disabled=${un} onChange=${() => toggleDay(d)} />${un ? '⛔ ' : ''}${d}</label>`;
+        <div class="dv-week">${DAYS.map((d) => {
+          const s = dayState(d);
+          return html`<label class=${'dv-tile dv-' + s} title=${DAY_STATES[s].help}>
+            <span class="dv-tile-day">${d}</span>
+            <span class="dv-tile-st">${DAY_STATES[s].label}</span><span class="dv-tile-sh">${DAY_STATES[s].short}</span>
+            <select aria-label=${`${d}: ${DAY_STATES[s].label}`} value=${s} onChange=${(e) => setDayState(d, e.target.value)}>
+              ${Object.entries(DAY_STATES).map(([v, x]) => html`<option value=${v}>${x.label}</option>`)}
+            </select></label>`;
         })}</div>
-        <div class="dv-key muted small"><span class="chip green">Can work</span><span class="chip gray dv-off">Preferred day off</span><span class="chip dv-unav">⛔ Unavailable</span></div>
-        <div class="hint dv-h">Untick a day to make it a Preferred day off: the build never puts them on it (a 6-day week may still use it by hand). Leave all on if any day is fine.</div>
-      </div>
-
-      <div class="dv-lab">Unavailable days</div>
-      <div>
-        <div class="row dv-days">${DAYS.map((d) => {
-          const un = d in f.unavail;
-          return html`<label class=${'chip ' + (un ? 'dv-unav' : 'gray')} title=${un ? 'Unavailable — click to make it a Preferred day off' : 'Mark as an Unavailable day'}>
-            <input type="checkbox" class="dv-sr" checked=${un} onChange=${() => toggleUnavail(d)} />${un ? '⛔ ' : ''}${d}</label>`;
-        })}</div>
-        ${DAYS.filter((d) => d in f.unavail).map((d) => html`<label class="row dv-on dv-unav-row"><span>${d} — reason:</span>
-          <input type="text" class="dv-unav-why" maxLength="120" value=${f.unavail[d]} placeholder="School, second job, medical…"
-            aria-label=${`Why ${d} is unavailable`} onInput=${(e) => set({ unavail: { ...f.unavail, [d]: e.target.value } })} /></label>`)}
-        <div class="hint dv-h">Never scheduled by the build, not even in a 6-day week. Placing them there by hand shows a warning with the reason. Unmarking a day leaves it a Preferred day off.</div>
-      </div>
-
-      <div class="dv-lab">Days they'd like to work</div>
-      <div>
-        <div class="row dv-days">${DAYS.map((d) => {
-          const can = f.days.includes(d);
-          const on = can && f.likeDays.includes(d);
-          return html`<label class=${'chip ' + (on ? 'blue' : 'gray') + (can ? '' : ' dv-dis')}>
-            <input type="checkbox" class="dv-sr" checked=${on} disabled=${!can} onChange=${() => toggleLike(d)} />${d}</label>`;
-        })}</div>
-        <div class="hint dv-h">A light nudge only. Everything else comes first.</div>
+        ${unavDays.length ? html`<div class="dv-why-list">${unavDays.map((d) => html`<label class="dv-why">
+          <span class="dv-why-day">${d}</span>
+          <input type="text" class="dv-unav-why" maxLength="120" value=${f.unavail[d]} placeholder="Why unavailable? School, second job, medical…"
+            aria-label=${`Why ${d} is unavailable`} onInput=${(e) => set({ unavail: { ...f.unavail, [d]: e.target.value } })} /></label>`)}</div>` : ''}
+        <dl class="dv-legend">
+          ${Object.entries(DAY_STATES).map(([v, x]) => html`<div><dt><i class=${'dv-dot dv-' + v}></i>${x.label}</dt><dd>${x.help}</dd></div>`)}
+        </dl>
       </div>
 
       <label class="dv-lab" for="dv-md">Most days a week</label>
