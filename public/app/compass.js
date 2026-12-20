@@ -390,7 +390,7 @@ export function mountCompass() {
     cardHtml: (c) => {
       const p = c.payload || {};
       if (c.action === 'open-draft') return `<div class="wr-card-why">Week of ${fmtDay(p.week || '')} — review it on the Build page, then press Publish there.</div>`;
-      if (c.action === 'day-off') return `<div class="wr-card-why"><b>${esc(p.driver)}</b> · ${fmtDay(p.date || '')}${p.note ? ` · ${esc(p.note)}` : ''}</div>`;
+      if (c.action === 'day-off') return `<div class="wr-card-why"><b>${esc(p.driver)}</b> · ${offDates(p).map(fmtDay).join(', ')}${p.note ? ` · ${esc(p.note)}` : ''}</div>`;
       if (c.action === 'live-change') return `<div data-prop="${esc(propId(c))}">${propBody(canProps() ? propOf(c) : null)}</div>`;
       if (c.action === 'route-fix') return `<div data-rtfix="${esc(propId(c))}">${rtBody(canRt() ? rtOf(c) : null)}</div>`;
       // "came in after all" (2026-12-10): called off / no-show, then worked — one tap takes it off everywhere
@@ -398,7 +398,7 @@ export function mountCompass() {
         + ` — takes the call-off off the Live board, Route Tracker and the Discipline points; the dispatch report gets a correction.</div>`;
       return '';
     },
-    cardButton: (c) => (c.action === 'open-draft' ? 'Open on the Build page' : c.action === 'day-off' ? 'Add the day off'
+    cardButton: (c) => (c.action === 'open-draft' ? 'Open on the Build page' : c.action === 'day-off' ? (offDates(c.payload || {}).length > 1 ? 'Add the days off' : 'Add the day off')
       : c.action === 'live-change' ? 'Apply' : c.action === 'route-fix' ? 'Approve'
       : c.action === 'came-in' ? 'Take the call-off off' : ''),
     dismissButton: (c) => (c.action === 'live-change' ? 'Decline' : c.action === 'route-fix' ? 'Reject' : ''),
@@ -450,14 +450,19 @@ export function mountCompass() {
         return true;
       }
       if (c.action === 'day-off') {
-        const date = String(p.date || ''), name = String(p.driver || '').trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !name) { toast('That card is missing the driver or the date.', 'err'); return true; }
-        if (date < todayISO()) { toast('That day is already past.', 'err'); return true; }
-        const week = sundayOf(date);
+        const dates = offDates(p), name = String(p.driver || '').trim();
+        if (!dates.length || !name) { toast('That card is missing the driver or the date.', 'err'); return true; }
+        if (dates.some((d) => d < todayISO())) { toast('One of those days is already past.', 'err'); return true; }
         const pub = new Set(((await liveWeeks(80)) || []).map((w) => w && w.week));
-        if (pub.has(week)) { toast('That week is already published — mark the day off on the Live schedule instead.', 'err'); return true; }
-        await saveTimeoff(week, name, date, String(p.note || '').slice(0, 300));
-        toast(`Day off added: ${name}, ${fmtDay(date)}`);
+        if (dates.some((d) => pub.has(sundayOf(d)))) { toast('One of those weeks is already published — mark the days off on the Live schedule instead.', 'err'); return true; }
+        const added = [];
+        try {
+          for (const d of dates) { await saveTimeoff(sundayOf(d), name, d, String(p.note || '').slice(0, 300)); added.push(d); }
+        } catch (e) {
+          toast(`Added ${added.length} of ${dates.length} days, then: ${e.message || e}. Press the button again for the rest.`, 'err');
+          return true;
+        }
+        toast(`Day${dates.length > 1 ? 's' : ''} off added: ${name}, ${dates.map(fmtDay).join(', ')}`);
         await done();
         return true;
       }
@@ -478,6 +483,12 @@ export function mountCompass() {
   document.body.appendChild(s);
   setState({ compass: true });
   return getState;
+}
+
+// a day-off card's days: payload.dates (several on one card) or payload.date (one)
+function offDates(p) {
+  const raw = Array.isArray(p && p.dates) ? p.dates : [];
+  return [...new Set(raw.concat([p && p.date]).map((d) => String(d || '')).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort().slice(0, 14);
 }
 
 function esc(s) {
