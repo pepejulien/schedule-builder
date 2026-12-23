@@ -70,6 +70,17 @@ left for is **emptied** ("Taken off: …"). If Amazon won't take a swap (red ! e
 put back. Rows holding a Live board route driver are never touched; other services are never
 touched. Still nothing is saved until dispatch presses Save.
 
+## Failed updates are kept (Jose 2026-12-23)
+Every Live board update the bookmark couldn't make is a red line in that week's **Change log** (kind
+`rosterfail`): "Roster bookmark: Live board NOT updated for Wed Dec 23: <driver> 10:25 AM -> 10:45 AM — <why>",
+signed with the login that ran it. The app window writes what it refused or couldn't save. What never reached the
+app (Amazon's page reloaded right after Save, pop-up blocked, not signed in) stays in Amazon's
+localStorage (`jajbRosterPending`), goes along with the next `jajb-roster-request` (`failed`) and is written
+then, with the time it was tried; `jajb-roster-logged {ids}` clears it. The next click must be on the same
+computer and browser. App side: `localStorage['jajb-roster-seen']` remembers each update by id (got / ok /
+logged), so one that worked is never called failed. Drivers placed by hand on Amazon aren't updates, so they
+aren't recorded. Code: `public/app/roster-fails.js`.
+
 ## Who goes in the Associate boxes
 - Every driver whose cell that day is a route (a wave time, e.g. `10:25 AM`).
 - Trainees: cell `10:25 AM (TRAIN drives w/ X)` → the trainee goes in a box (trainer rides along).

@@ -421,13 +421,14 @@
     if (!APP_ORIGIN || e.origin !== APP_ORIGIN || !e.data || typeof e.data !== "object") return;
     const my = ask.my;
     if (e.data.type === "jajb-roster-applied") { onApplied(e); return; }
+    if (e.data.type === "jajb-roster-logged") { if (Array.isArray(e.data.ids)) e.data.ids.forEach(forget); return; }
     if (my !== runId || payload || !date) return;
     if (e.data.type === "jajb-roster-ready") {
       if (ask.asked) return;                                   // once: the app is working out the plan
       ask.asked = true;
       const src = e.source;
       waitFor(() => readServices().length ? true : null, 4000).then(() => {
-        try { src.postMessage({ type: "jajb-roster-request", date, rows: amazonRows() }, APP_ORIGIN); } catch (err) { /* window closed */ }
+        try { src.postMessage({ type: "jajb-roster-request", date, rows: amazonRows(), failed: keptMoves() }, APP_ORIGIN); } catch (err) { /* window closed */ }
       });
       return;
     }
@@ -1118,23 +1119,36 @@
    * went in: {type: "jajb-roster-moves", date, week, rev, moves: [{name, tid, from, to}]} (schedule
    * times). It answers {type: "jajb-roster-moves-done", date, results: [{name, ok, why?}], error?}.
    * Kept apart from onMessage, so closing the panel mid-fill still sends what went in. */
-  const mv = { my: 0, win: null, list: null, sent: false, res: null, timer: null, date: null, week: null, rev: null };
+  /* An update is kept here (this computer, Amazon's side) from the moment the fill is over until the Live board
+   * answers (2026-12-23): when Amazon's page reloads first (Save), the pop-up is blocked or nobody is signed in,
+   * the next click hands it to the app, which writes it in the week's change log (app/roster-fails.js). */
+  const KEPT = "jajbRosterPending";
+  function readKept() { try { const l = JSON.parse(localStorage.getItem(KEPT) || "[]"); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+  function writeKept(l) { try { if (l.length) localStorage.setItem(KEPT, JSON.stringify(l.slice(-20))); else localStorage.removeItem(KEPT); } catch (e) { /* storage off */ } }
+  function forget(id) { writeKept(readKept().filter((p) => p.id !== id)); }
+  function keepWhy(why) { writeKept(readKept().map((p) => (p.id === mv.id ? { ...p, why } : p))); }
+  function keptMoves() { return readKept().filter((p) => p.id !== mv.id || mv.res); }   // not the one still waiting for its answer
+  const mv = { my: 0, id: null, win: null, list: null, sent: false, res: null, timer: null, date: null, week: null, rev: null };
   const movedOf = (p) => p.lines.flatMap((l) => l.moved || []);
   const WAIT_MOVES = 90000;                                    // the engine may still be loading
   function openMoves(my) {
     clearTimeout(mv.timer);
-    Object.assign(mv, { my, list: null, sent: false, res: null, date,
+    Object.assign(mv, { my, id: null, list: null, sent: false, res: null, date,
       week: payload.week || null, rev: payload.rev != null ? payload.rev : null });
     try { if (mv.win && !mv.win.closed) mv.win.close(); } catch (e) { /* gone */ }
     mv.win = window.open(APP + "?r=" + Date.now() + "#roster-moves=" + date, "jajbRosterMoves", "width=440,height=560");
     window.addEventListener("message", onMoves);
   }
-  const noAnswer = (why) => { mv.res = { results: [], error: why }; renderMoves(); };
+  const noAnswer = (why) => { keepWhy(why); mv.res = { results: [], error: why }; renderMoves(); };
   function sendMoves() {
     mv.list = movedOf(plan).filter((r) => r.status === "placed")
       .map((r) => ({ name: r.d.name, tid: r.d.tid || null, from: r.d.sched, to: toSched(r.movedTo) }))
       .filter((x) => x.from && x.to && x.from !== x.to);
     clearTimeout(mv.timer);
+    if (mv.list.length) {
+      mv.id = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+      writeKept([...readKept(), { id: mv.id, date: mv.date, week: mv.week, at: Date.now(), moves: mv.list.map((m) => ({ name: m.name, from: m.from, to: m.to })) }]);
+    }
     if (!mv.win) { if (mv.list.length) noAnswer("the Live board window didn't open (pop-ups blocked?)"); return; }
     // nothing went in: still answered, so the window closes itself
     mv.timer = setTimeout(() => { if (!mv.res) noAnswer("no answer from the Live board window"); }, WAIT_MOVES);
@@ -1145,7 +1159,7 @@
     if (e.data.type === "jajb-roster-moves-ready") {
       if (!mv.list || mv.sent) return;                         // still filling: it says "ready" again in a second
       mv.sent = true;
-      try { e.source.postMessage({ type: "jajb-roster-moves", date: mv.date, week: mv.week, rev: mv.rev, moves: mv.list }, APP_ORIGIN); } catch (err) { /* closed */ }
+      try { e.source.postMessage({ type: "jajb-roster-moves", date: mv.date, week: mv.week, rev: mv.rev, moves: mv.list, id: mv.id }, APP_ORIGIN); } catch (err) { /* closed */ }
       clearTimeout(mv.timer);
       mv.timer = setTimeout(() => { if (!mv.res) noAnswer("no answer from the Live board window"); }, WAIT_MOVES);
       return;
@@ -1153,6 +1167,8 @@
     if (e.data.type === "jajb-roster-moves-done" && mv.sent && e.data.date === mv.date) {
       clearTimeout(mv.timer);
       mv.res = { results: Array.isArray(e.data.results) ? e.data.results : [], error: e.data.error ? String(e.data.error) : null };
+      if (e.data.logged) forget(mv.id);
+      else keepWhy(String(mv.res.error || (mv.res.results.find((r) => r && !r.ok) || {}).why || "no reason given"));
       window.removeEventListener("message", onMoves);
       renderMoves();
     }

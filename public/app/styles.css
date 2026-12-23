@@ -549,7 +549,7 @@ label.lv-radio > span { flex: 1; min-width: 0; }
 .lv-log { list-style: none; padding: 0; margin: 8px 0 0; }
 .lv-log li { padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .lv-log li.k-publish { color: var(--navy); }
-.lv-log li.k-mark { color: #8a231c; }
+.lv-log li.k-mark, .lv-log li.k-rosterfail { color: #8a231c; }
 .lv-when { color: var(--muted2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .pubbox { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
   border: 1px solid rgba(36,55,98,.18); background: rgba(36,55,98,.04); border-radius: 14px; padding: 12px 14px; margin: 4px 0 12px; }

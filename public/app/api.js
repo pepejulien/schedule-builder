@@ -344,6 +344,8 @@ export const liveWeeks = (n) => window.JAJB.scheduleWeeks(n);
 export const liveWeek = (weekISO) => window.JAJB.scheduleWeekData(weekISO);
 export const watchLiveWeek = (weekISO, cb) => window.JAJB.watchScheduleWeek(weekISO, cb);
 export const watchLiveLog = (weekISO, cb) => window.JAJB.watchScheduleLog(weekISO, cb);
+// lines in a week's change log with no schedule change (a failed roster-bookmark update, 2026-12-23)
+export const addLiveLog = (weekISO, lines) => window.JAJB.addScheduleLog(weekISO, lines);
 export const saveLiveWeek = (weekISO, w) => window.JAJB.saveScheduleWeek(weekISO, w);
 export const deleteLiveWeek = (weekISO) => window.JAJB.deleteScheduleWeek(weekISO);
 // comments on shifts (2026-10-07): {"<ISO day>|<name>": {name, day, text, by, at}}

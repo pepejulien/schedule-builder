@@ -14,6 +14,7 @@ import { dayLabel, cellRole, allowedOrigins } from './roster-send.js';
 import { sundayOf, loadEngine, saveWeek, logLines } from './live/live-model.js';
 import { liveRequest } from './solver-client.js';
 import { onFirebase, canLive, liveWeek } from './api.js';
+import { markSeen, writeFails } from './roster-fails.js';
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const SCHED_RE = /^(1[0-2]|[1-9]):[0-5]\d [AP]M$/;   // a schedule time, "10:05 AM"
@@ -170,8 +171,14 @@ export function startRosterMovesPage(root, iso) {
     if (d.type !== 'jajb-roster-moves' || got) return;
     got = true; clearInterval(timer);
     const origin = e.origin;
-    const reply = (results, error) => {
-      const msg = { type: 'jajb-roster-moves-done', date: iso, results: results.map((r) => ({ name: r.name, ok: !!r.ok, ...(r.ok ? {} : { why: r.why }) })) };
+    // what failed goes in the week's change log first (2026-12-23), so it is kept even when Amazon's page is
+    // gone; `logged` tells roster.js it needn't keep it
+    const reply = async (results, error, sent = []) => {
+      const at = new Map(sent.map((m) => [m.name, m]));
+      const bad = results.filter((r) => !r.ok).map((r) => ({ ...(at.get(r.name) || {}), name: r.name, why: r.why || error }));
+      const logged = bad.length ? await writeFails(week, iso, bad) : !error;
+      if (logged) markSeen(d.id, bad.length ? 'logged' : 'ok');
+      const msg = { type: 'jajb-roster-moves-done', date: iso, results: results.map((r) => ({ name: r.name, ok: !!r.ok, ...(r.ok ? {} : { why: r.why }) })), logged };
       if (error) msg.error = error;
       try { opener.postMessage(msg, origin); } catch { /* closed */ }   // that origin only
       show(results, error);
@@ -179,10 +186,11 @@ export function startRosterMovesPage(root, iso) {
     const v = checkMovesMsg(d, iso);
     if (v.error) { reply([], v.error); return; }
     if (!v.moves.length) { reply([]); return; }
+    markSeen(d.id, 'got');
     say('info', `Moving ${v.moves.length === 1 ? '1 driver' : v.moves.length + ' drivers'} on the Live board…`);
-    apply(v.moves, v.rev).then((res) => reply(res), (err) => {
+    apply(v.moves, v.rev).then((res) => reply(res, undefined, v.moves), (err) => {
       const why = err && err.message ? err.message : String(err);
-      reply(v.moves.map((m) => ({ name: m.name, ok: false, why })), why);
+      reply(v.moves.map((m) => ({ name: m.name, ok: false, why })), why, v.moves);
     });
   });
   // keep saying "ready" until roster.js sends the moves (it answers once Amazon is filled)

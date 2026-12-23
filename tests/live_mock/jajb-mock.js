@@ -216,6 +216,15 @@
     },
     watchScheduleWeek: (week, cb) => listen('schedule_weeks/' + week, () => { const w = weeks()[week]; return w ? w.meta : null; }, cb),
     watchScheduleLog: (week, cb) => listen('log/' + week, () => ((get('log/' + week)) || []).slice().reverse(), cb),
+    addScheduleLog: async (week, lines) => {
+      count('addScheduleLog');
+      await delay(LAT || 50);
+      const w = weeks()[week];
+      if (!w) throw new Error('That week isn\'t published.');
+      const log = get('log/' + week) || [];
+      for (const l of lines) log.push({ text: l.text, kind: l.kind, by: name, at: now(), rev: w.meta.rev });
+      put('log/' + week, log); fire();
+    },
     saveScheduleWeek: async (week, w) => {
       count('saveScheduleWeek');
       await delay(LAT ? LAT * 2 : 150);

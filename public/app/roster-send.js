@@ -12,6 +12,7 @@ import { onFirebase, canLive, liveSummaryOnce, liveWeek, edvListOnce, activeList
 import { certIndex } from './lib/van-certs.js';
 import { driverIds, whoIs } from './lib/driver-identity.js';
 import { liveRequest } from './solver-client.js';
+import { writeFails, writePending } from './roster-fails.js';
 
 export const AMAZON_ORIGIN = 'https://logistics.amazon.com';
 // Local testing: set localStorage['jajb-roster-test-origin'] to the test page's
@@ -257,6 +258,9 @@ export function startRosterPage(root, iso) {
         p = { ...p, ...(await planFor(rows, p.dayName)) };
       }
       opener.postMessage(p, origin);                     // that origin only
+      // Live board updates that never got here last time (2026-12-23): into the change log now
+      const kept = Array.isArray(d.failed) && d.failed.length ? await writePending(d.failed).catch(() => []) : [];
+      if (kept.length) { try { opener.postMessage({ type: 'jajb-roster-logged', ids: kept }, origin); } catch { /* closed */ } }
       if (p.error) { say('err', p.error + ' (sent to Amazon)'); return; }
       const n = ((p.plan && p.plan.changes) || []).filter((c) => !c.alt).length;   // not the next-in-line offers
       if (n) { say('info', `Sent ${dayLabel(iso)} to Amazon. Keep this window open — Amazon's page lists ${n} Live board change${n === 1 ? '' : 's'} to tick.`); return; }
@@ -275,12 +279,15 @@ export function startRosterPage(root, iso) {
         reply({ results: out.results, payload: out.payload });
         if (out.payload) showDrivers(out.payload);
         const bad = out.results.some((r) => !r.ok || r.with_ok === false);
+        writeFails(week, iso, out.results.flatMap((r) => (!r.ok ? [{ name: r.name, why: r.why }]
+          : r.with_ok === false ? [{ name: r.with, why: r.with_why }] : [])));
         if (bad || !out.payload) say('err', 'Not every change was made — Amazon\'s page says which. Change the rest on the Live board by hand.');
         else { say('ok', 'Live board updated — this window closes by itself.'); setTimeout(() => window.close(), 4000); }
       } catch (err) {
         const why = err && err.message ? err.message : String(err);
         say('err', 'Live board NOT changed: ' + why);
         reply({ results: [], error: why });
+        writeFails(week, iso, v.picks.map((x) => ({ name: x.name, why })));
       }
       applying = false;
     }
