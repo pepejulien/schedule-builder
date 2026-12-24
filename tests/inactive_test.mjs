@@ -5,7 +5,7 @@ import { inactiveIndex, goneForWeek, lastDaysInWeek, isWorkCell, leftTip, leftCh
 import { assembleFromWizard } from '../public/app/build-inputs.js';
 import { withoutGone, dayViews, conflictsOf, reviewsWaiting } from '../public/app/live/requests-model.js';
 import { weekUnavailable } from '../public/app/lib/driver-prefs.js';
-import { waveFills } from '../public/app/live/live-model.js';
+import { waveFills, openWaveFills } from '../public/app/live/live-model.js';
 
 let pass = 0, fail = 0;
 const fails = [];
@@ -179,6 +179,18 @@ eq('end date before the Sunday = gone', goneForWeek(['Dana Leaving'], active, '2
   const past = box({ ...dd, date: '2026-12-23' });
   eq('past day keeps its waves', past.fills, { '10:25 AM': 1, '10:45 AM': 2 });
   eq('past day keeps its totals', [past.info.routes_filled, past.info.backup_filled], [3, 1]);
+}
+
+{ // the wave buttons in both day menus (card #6644): openWaveFills, the same numbers as the counts box
+  const T = '2026-12-24';
+  const idx = inactiveIndex({ drivers: ['Here H', 'Also A', 'Third T'], info: {}, left: { 'Gone G': { endDate: '' } } });
+  const g = (x, iso) => idx(x.name, '', iso);
+  const view = { drivers: ['Here H', 'Also A', 'Gone G'].map((name) => ({ name, cells: { Wed: '10:25 AM', Thu: '10:25 AM' } }))
+    .concat({ name: 'Third T', cells: { Thu: '10:45 AM' } }) };
+  const thu = { day: 'Thu', date: T };
+  eq('wave of 3 with one inactive: 2 filled', openWaveFills(view, thu, g, T), { '10:25 AM': 2, '10:45 AM': 1 });
+  eq('nobody gone: unchanged', openWaveFills(view, thu, () => false, T), waveFills(view, 'Thu'));
+  eq('past day unchanged', openWaveFills(view, { day: 'Wed', date: '2026-12-23' }, g, T), { '10:25 AM': 3 });
 }
 
 console.log(`inactive: ${pass} passed, ${fail} failed`);

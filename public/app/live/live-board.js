@@ -35,7 +35,7 @@ import {
   WaveEditor, SlotEditor, ConfirmOverride, LimitConfirm, runConfirmed as runConfirmedAll, overtimeOnly, TIER_META, TIER_ORDER,
 } from '../steps/step9-build.js';
 import {
-  loadEngine, saveWeek, logLines, summaryFromReport, sundayOf, todayISO, cellInfo, waveFills,
+  loadEngine, saveWeek, logLines, summaryFromReport, sundayOf, todayISO, cellInfo, openWaveFills,
   WAVE_COLORS, SHIFT_COLORS, ACT_LOADED, actualSig, prevISO, riskCardHtml, roomOn, clockOutBy, missingDays, workedSig, actualList,
   notePrevSummary, prevTailRev, doneDates, HARD_RUN,
 } from './live-model.js';
@@ -540,7 +540,8 @@ function CellMenu({ d, day, info, mark, busy, onClose, act, opt, fills, view, ri
 // Click on a name: the driver's week, each free day with its waves.
 // onBackup (the "Add a driver to this week" picker, card #3573): a Backup button on each free day too,
 // and it stays open so several days can be given one after another.
-function WeekShifts({ d, view, opts, busy, onClose, onPick, onBackup }) {
+// fillsOn / counted: a day's wave fills and counts as the board shows them (without gone drivers).
+function WeekShifts({ d, view, opts, busy, onClose, onPick, onBackup, fillsOn, counted }) {
   const first = d.name.split(/\s+/)[0];
   return html`<div class="edit-overlay" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div class="edit-modal card">
@@ -559,9 +560,9 @@ function WeekShifts({ d, view, opts, busy, onClose, onPick, onBackup }) {
             <div>${k !== 'empty' && k !== 'off'
               ? html`<div style="max-width:150px"><${Block} v=${v} /></div>`
               : html`<${DayShifts} compact name=${d.name} info=${info} road=${dd ? dd.road : null}
-                  fills=${waveFills(view, info.day)} busy=${busy} onPick=${(w) => onPick(info.day, w, dd && dd.road)} />
+                  fills=${fillsOn(info)} busy=${busy} onPick=${(w) => onPick(info.day, w, dd && dd.road)} />
                 ${onBackup && dd && dd.backup && dd.backup.status !== 'blocked' ? html`<button class="small lv-bkadd" disabled=${busy}
-                  onClick=${() => onBackup(info.day, dd.backup)}>+ Backup${dd.backup.over_target ? ' (over the day’s backups)' : ''}</button>` : ''}`}</div>
+                  onClick=${() => onBackup(info.day, dd.backup)}>+ Backup${dd.backup.over_target && counted(info).backup_filled >= info.backup ? ' (over the day’s backups)' : ''}</button>` : ''}`}</div>
           </div>`;
         })}
       </div>
@@ -1578,6 +1579,9 @@ function Board() {
     return openLeftShift((x.cells || {})[dd.day], lm && lm.kind === 'left' ? lm.was : null, dd, today);
   }));
   const goneIdle = (x) => !!goneOn(x, wkEnd) && !toCover(x).length;
+  // a day's counts and wave fills without them, from today on (the day menus, the counts box, "Who can work extra?")
+  const counted = (dd) => countsWithoutGone(dd, view.drivers, goneOn, today);
+  const fillsOn = (dd) => openWaveFills(view, dd, goneOn, today);
   // and never offered a new shift: left out of "Who can work extra?" / "give this shift to someone else"
   const goneDay = (name, day) => { const dd = view.days.find((y) => y.day === day);
     return !!dd && !!(byName[name] ? goneOn(byName[name], dd.date) : goneOf(name, '', dd.date)); };
@@ -1894,7 +1898,7 @@ function Board() {
     </div>
 
     <${Finder} view=${view} finder=${finder} setFinder=${setFinder} ready=${ready} rev=${data.rev} busy=${busy} gone=${goneDay}
-      counted=${(dd) => countsWithoutGone(dd, view.drivers, goneOn, today)}
+      counted=${counted}
       onPick=${finderPick} picked=${pickLive} extra=${notOnWeek(active, view.drivers, sel, excl)} onPickExtra=${finderPickExtra} onUndoPick=${undoPick} onPickGone=${() => setPicked(null)} />
 
     <div class="card">
@@ -1911,7 +1915,7 @@ function Board() {
       info=${view.days.find((x) => x.day === cell.day)} mark=${markOf(cell.name, cell.day)} busy=${busy} rosterGone=${goneDay(cell.name, cell.day)}
       inactive=${isInactive(goneOn(byName[cell.name], (view.days.find((x) => x.day === cell.day) || {}).date))}
       opt=${opts && opts.data && opts.data.name === cell.name ? (opts.data.days.find((x) => x.day === cell.day) || null) : null}
-      fills=${waveFills(view, cell.day)} view=${view} risk=${risks[cell.name]} rt=${riskBy[cell.name]}
+      fills=${fillsOn(view.days.find((x) => x.day === cell.day))} view=${view} risk=${risks[cell.name]} rt=${riskBy[cell.name]}
       note=${notes[(view.days.find((x) => x.day === cell.day) || {}).date + '|' + cell.name]}
       route=${routeFor(cell.name, (view.days.find((x) => x.day === cell.day) || {}).date)}
       late=${lates[(view.days.find((x) => x.day === cell.day) || {}).date + '|' + cell.name]}
@@ -1946,8 +1950,8 @@ function Board() {
       onPick=${(n) => moveTo(n)} onClose=${() => setMover(null)}
       onRemove=${async () => { const m = await run('apply', { day: mover.day, role: mover.role, from_name: mover.fromName }); if (m.ok) setMover(null); }} />` : ''}
     ${view.days.filter((x) => x.day === counter && x.open).map((dd) => html`<${CountsEditor}
-      info=${countsWithoutGone(dd, view.drivers, goneOn, today)} busy=${busy}
-      fills=${waveFills(view, dd.day, (x) => dd.date >= today && goneOn(x, dd.date))}
+      info=${counted(dd)} busy=${busy}
+      fills=${fillsOn(dd)}
       onClose=${() => setCounter(null)}
       onSave=${async (p) => { const m = await run('set_counts', p); if (m.ok) setCounter(null); else toast(m.error.message, 'err'); }} />`)}
     ${lefter && byName[lefter.name] ? html`<${LeftConfirm} d=${byName[lefter.name]} day=${lefter.day} view=${view} busy=${busy}
@@ -1955,7 +1959,7 @@ function Board() {
       onConfirm=${async (day, note) => { const m = await run('set_left', { name: lefter.name, day, note }); if (m.ok) setLefter(null); else toast(m.error.message, 'err'); }} />` : ''}
     ${waver ? html`<${WaveEditor} day=${waver.day} name=${waver.name} req=${req} free=${true}
       onClose=${() => setWaver(null)} onApplied=${() => setWaver(null)} />` : ''}
-    ${adder && byName[adder.name] ? html`<${WeekShifts} d=${byName[adder.name]} view=${view} busy=${busy}
+    ${adder && byName[adder.name] ? html`<${WeekShifts} d=${byName[adder.name]} view=${view} busy=${busy} fillsOn=${fillsOn} counted=${counted}
       opts=${opts && (opts.error || (opts.data && opts.data.name === adder.name)) ? opts : null}
       onClose=${() => setAdder(null)} onPick=${(day, w, road) => addWave(adder.name, day, w, road, adder.byHand)}
       onBackup=${adder.byHand ? (day, bk) => addBackup(adder.name, day, bk) : undefined} />` : ''}

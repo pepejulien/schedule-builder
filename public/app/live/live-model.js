@@ -317,6 +317,12 @@ export function waveFills(view, day, skip) {
   return out;
 }
 
+// The fills the board shows for a day (cards #6626, #6644: the counts box and the wave buttons): from today on,
+// a driver gone that day (goneOn(x, ISO): left, or inactive on Amazon) isn't filling their wave.
+export function openWaveFills(view, dd, goneOn, today) {
+  return waveFills(view, dd.day, (x) => dd.date >= today && goneOn(x, dd.date));
+}
+
 // Short text for a grid cell.
 export function cellText(v) {
   const s = String(v || '');
