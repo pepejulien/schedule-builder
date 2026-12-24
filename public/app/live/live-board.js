@@ -20,10 +20,10 @@ import { useCortexWatch, cortexDays, CortexCard } from './cortex-check.js';
 import { aliasKey, cortexDates, pushAsk, dismiss as cxDismissOne, rosteredIndex, rosteredTip } from './cortex-check-model.js';
 import { notOnWeek } from '../lib/add-to-week.js';
 import { lockOf, lockTip } from '../lib/locks.js';
-import { loadLeftHide, saveLeftHide, leftKeys, newLeftKeys } from './left-hide.js';
+import { loadLeftHide, saveLeftHide, leftKeys, newLeftKeys, staysShown } from './left-hide.js';
 import { driverIds, renameLocks } from '../lib/driver-identity.js';
 import { certIndex, canDrive, certLabel } from '../lib/van-certs.js';
-import { inactiveIndex, leftTip, openLeftShift, countsWithoutGone } from '../lib/inactive.js';
+import { inactiveIndex, leftTip, leftChip, isInactive, openLeftShift, countsWithoutGone } from '../lib/inactive.js';
 import { AlertCards } from './alert-cards.js';
 import { answerNote, dispatchNote } from './answer-note.js';
 import { routeDays, backupDays, rtMismatches, rtBackupShown, worst7IfSent, liveRisks } from './limits.js';
@@ -147,12 +147,13 @@ function RiskInfo({ d, risk, iso }) {
       d.notScheduled ? '✓ = already worked. Not on the schedule — fix it in Route Tracker or add them to the schedule.' : undefined) }} /></div>`;
 }
 
-function Block({ v, route, bk, left, why, amz }) {
+function Block({ v, route, bk, left, inactive, why, amz }) {
   // left the company (2026-10-09): the shift they had, border only — the slot is open to cover
+  // inactive = not active on Amazon, but not known to have left (2026-12-24): the same outline, its own words
   if (left) {
     const w = cellInfo(left);
     return html`<div class="lv-blk b-left" style=${`border-color:${w.bg || SHIFT_COLORS.other}`}
-      title=${`Left the company — was ${left}. The slot is open.`}><span>${w.top || left}</span><small>${w.sub ? w.sub + ' · ' : ''}Left</small></div>`;
+      title=${inactive ? `Inactive on Amazon — still has ${left}. ${leftTip({ why: 'amazon' })}` : `Left the company — was ${left}. The slot is open.`}><span>${w.top || left}</span><small>${w.sub ? w.sub + ' · ' : ''}${inactive ? 'Inactive' : 'Left'}</small></div>`;
   }
   const c = cellInfo(v, why);      // why: asked off vs a preference (2026-11-27)
   const rtTitle = route ? `On route ${route} (Route Tracker)` : 'On a route (Route Tracker)';
@@ -1567,11 +1568,15 @@ function Board() {
   const vanOk = (x) => !vanF || canDrive(certFor(x) || '', vanF);
   // drivers who left (2026-11-22, card #1426): gone on a day = the roster says so (lib/inactive.js) or the
   // board's own "left the company" from that day on. Their row only shows while they still leave an open shift
-  // from today on (toCover, with a Left tag, so it gets covered) — or with "Show drivers who left". Nothing saved changes.
+  // from today on (toCover, with a tag, so it gets covered) — or with "Show drivers who left or are inactive". Nothing saved changes.
   const wkEnd = view.days[view.days.length - 1].date;
   // x.left is the weekday they stop on ('Fri', runner set_left) — its date in this week (card #3195: it was compared as a date)
   const leftDate = (x) => (/^\d{4}-/.test(String(x.left)) ? x.left : (view.days.find((y) => y.day === x.left) || {}).date);
-  const goneOn = (x, iso) => (x.notScheduled ? false : x.left && leftDate(x) && iso >= leftDate(x) ? { why: 'left' } : goneOf(x.name, x.tid, iso));
+  // the board's own mark says they left, so it beats "inactive on Amazon" (no end date on the roster yet) on every day
+  const goneOn = (x, iso) => { if (x.notScheduled) return false;
+    if (x.left && leftDate(x) && iso >= leftDate(x)) return { why: 'left' };
+    const g = goneOf(x.name, x.tid, iso);
+    return x.left && isInactive(g) ? { why: 'left' } : g; };
   // the shifts a gone driver still leaves to cover (2026-11-28, card #3195): from today on, on a day they're gone,
   // still open (lib/inactive.js openLeftShift) — past days and shifts already given to someone don't count
   const toCover = (x) => (x.notScheduled ? [] : view.days.filter((dd) => {
@@ -1604,14 +1609,22 @@ function Board() {
   // Hide / Show on the box (left-hide.js): N = open shifts, not people; a shift not there when it was hidden = "+N new"
   const leftOpen = [...coverOf].flatMap(([x, l]) => l.map((dd) => ({ name: x.name, date: dd.date })));
   const leftNow = leftKeys(leftOpen);
-  const leftNew = newLeftKeys(leftHide, leftNow).length;
+  // two boxes (2026-12-24, request #3577): inactive on Amazon first, then who left. Hide folds both, but a driver
+  // inactive on Amazon with a shift today or tomorrow keeps their row (staysShown)
+  const leftBoxes = [['inactive', 'Inactive on Amazon', 'amber'], ['left', 'Left the company', 'gray']].map(([key, title, chip]) => {
+    const rows = goneRows.filter((x) => isInactive(goneOn(x, wkEnd)) === (key === 'inactive'));
+    const keep = rows.filter((x) => coverOf.get(x).some((dd) => staysShown(goneOn(x, dd.date), dd.date, today)));
+    const fresh = newLeftKeys(leftHide, leftKeys(leftOpen.filter((o) => rows.some((x) => x.name === o.name) && !keep.some((x) => x.name === o.name))));
+    return { key, meta: { label: `${title} — shifts to cover`, chip }, rows, box: { title, keep, nNew: fresh.length,
+      n: rows.reduce((s, x) => s + coverOf.get(x).length, 0) } };
+  }).filter((g) => g.rows.length);
   const toggleLeft = () => setLeftHide(leftHide.hidden ? { hidden: false, keys: [] } : { hidden: true, keys: leftNow });
   const noSched = dayF.length || bkOnly ? [] : viewRT.drivers.filter((x) => x.notScheduled && vanOk(x)
     && (!q.trim() || fold(x.name).includes(fold(q.trim())))).sort((a, b) => a.name.localeCompare(b.name));
   const certChip = (x) => { const c = vanF && certFor(x); return c ? html` <span class="chip ${c === 'EDV' ? 'green' : 'blue'} tier-mini"
     title=${c === 'EDV' ? 'EDV certified on Amazon — may drive EDV and CDV vans' : 'CDV certified on Amazon'}>${certLabel(c)}</span>` : ''; };
   const groups = [
-    ...(goneRows.length ? [{ key: 'left', meta: { label: 'Left the company — shifts to cover', chip: 'gray' }, rows: goneRows }] : []),
+    ...leftBoxes,
     ...(sortBy === 'name'
       ? [{ key: 'all', meta: goneRows.length ? { label: 'Everyone else', chip: 'gray' } : null, rows: stay.slice().sort((a, b) => a.name.localeCompare(b.name)) }]
       : TIER_ORDER.map((t) => ({ key: t, meta: TIER_META[t], rows: stay.filter((x) => x.cls === t) }))),
@@ -1746,8 +1759,8 @@ function Board() {
           <button class=${vanF === 'EDV' ? 'on' : ''} aria-pressed=${vanF === 'EDV'} onClick=${() => setVanF(vanF === 'EDV' ? '' : 'EDV')}
             title="Only drivers Amazon has certified for an EDV (they may drive a CDV too)">EDV</button>
         </div>` : ''}
-        ${nGone ? html`<label class="row lv-showgone" title="Drivers who left the company (Amazon offboarded, or marked former on the roster). Anyone who still has a shift this week always shows, with a Left tag.">
-          <input type="checkbox" checked=${showGone} onChange=${(e) => setShowGone(e.target.checked)} /> Show drivers who left${
+        ${nGone ? html`<label class="row lv-showgone" title="Drivers who left the company, or who aren't active on Amazon (suspended, on leave…). Anyone who still has a shift to cover this week always shows, with a tag.">
+          <input type="checkbox" checked=${showGone} onChange=${(e) => setShowGone(e.target.checked)} /> Show drivers who left or are inactive${
             nGoneHid && !dayMode ? html` <span class="muted">(${nGoneHid} hidden)</span>` : ''}</label>` : ''}
         ${filtered && !dayMode ? html`<span class="muted">${shown.length} of ${view.drivers.length} drivers</span>` : ''}
       </div>
@@ -1799,14 +1812,14 @@ function Board() {
         <tbody>${!shown.length && !noSched.length ? html`<tr><td colspan=${nCols} class="muted" style="text-align:left">
             ${nobody}</td></tr>` : ''}
           ${groups.map((g) => html`
-            ${g.key === 'left' ? html`<tr class="tier-sep lv-lefthead"><td colspan=${nCols}><span class="chip ${g.meta.chip}">${
-                leftHide.hidden ? `Left the company — ${leftNow.length} shift${leftNow.length === 1 ? '' : 's'} to cover` : g.meta.label}</span>
-              ${leftHide.hidden ? '' : html`<span class="muted"> · ${g.rows.length}</span>`}
-              ${leftHide.hidden && leftNew ? html` <span class="chip lv-leftnew" title="Shifts to cover that came up since you hid this">+${leftNew} new</span>` : ''}
+            ${g.box ? html`<tr class="tier-sep lv-lefthead"><td colspan=${nCols}><span class="chip ${g.meta.chip}">${
+                leftHide.hidden ? `${g.box.title} — ${g.box.n} shift${g.box.n === 1 ? '' : 's'} to cover` : g.meta.label}</span>
+              ${leftHide.hidden ? (g.box.keep.length ? html`<span class="muted"> · today's and tomorrow's always show</span>` : '') : html`<span class="muted"> · ${g.rows.length}</span>`}
+              ${leftHide.hidden && g.box.nNew ? html` <span class="chip lv-leftnew" title="Shifts to cover that came up since you hid this">+${g.box.nNew} new</span>` : ''}
               <button class="link small lv-lefttog" aria-expanded=${!leftHide.hidden} data-spark="left-hide" onClick=${toggleLeft}>${leftHide.hidden ? 'Show ▸' : 'Hide ▾'}</button></td></tr>`
             : g.meta ? html`<tr class="tier-sep"><td colspan=${nCols}><span class="chip ${g.meta.chip}">${g.meta.label}</span>
               <span class="muted"> · ${g.rows.length}</span></td></tr>` : ''}
-            ${(g.key === 'left' && leftHide.hidden ? [] : g.rows).map((x) => {
+            ${(g.box && leftHide.hidden ? g.box.keep : g.rows).map((x) => {
               const nWorked = (x.worked_dates || []).length;
               const tm = TIER_META[x.cls] || TIER_META.free;
               const now = risks[x.name] && risks[x.name].now;
@@ -1815,7 +1828,7 @@ function Board() {
                   : html`<button class="link lv-name" title=${x.left ? `${x.name} left the company` : 'Give ' + x.name + ' a shift'}
                   onClick=${() => (x.left ? setCell({ name: x.name, day: x.left }) : setAdder({ name: x.name }))}>${x.name}</button>`}
                   ${x.left ? html` <span class="chip gray" title="Left the company">Left ${x.left}</span>`
-                    : goneOn(x, wkEnd) ? html` <span class="chip gray" title=${leftTip(goneOn(x, wkEnd))}>Left</span>` : ''}${certChip(x)}
+                    : goneOn(x, wkEnd) ? html` <span class="chip ${isInactive(goneOn(x, wkEnd)) ? 'amber' : 'gray'}" title=${leftTip(goneOn(x, wkEnd))}>${leftChip(goneOn(x, wkEnd))}</span>` : ''}${certChip(x)}
                   ${sortBy === 'name' ? html` <span class="chip ${tm.chip} tier-mini">${tm.short}</span>` : ''}
                   ${(x.helper_days || []).length ? html` <span class="chip trainer-chip" title="Trains a new hire this week">Trainer</span>` : ''}
                   ${subLine(x)}
@@ -1840,7 +1853,7 @@ function Board() {
                     title=${hot ? undefined : onRoute + (note ? `💬 ${note.text} — ${note.by || ''}\n` : '') + (c.partner ? `${v} — ${c.kind === 'trainer' ? 'training' : 'trainer'}: ${c.partner}` : v || (x.notScheduled ? 'Not on the schedule' : dd.open ? 'Not scheduled — click for options' : 'Closed'))}
                     onMouseEnter=${hot ? (e) => showPop(e, x.name, dd.date) : undefined}
                     onMouseLeave=${hot ? () => setPop(null) : undefined}
-                    onClick=${!x.notScheduled && (dd.open || note) ? () => { setPop(null); setCell({ name: x.name, day: dd.day }); } : undefined}><${Block} v=${v} route=${route} bk=${rtBk} left=${leftWas} why=${(x.unav_why || {})[dd.day]}
+                    onClick=${!x.notScheduled && (dd.open || note) ? () => { setPop(null); setCell({ name: x.name, day: dd.day }); } : undefined}><${Block} v=${v} route=${route} bk=${rtBk} left=${leftWas} inactive=${!!leftWas && isInactive(goneOn(x, dd.date))} why=${(x.unav_why || {})[dd.day]}
                       amz=${route == null && rtBk == null && !leftWas ? amzFor(x.name, dd.date) : undefined} />${
                       note ? html`<span class="lv-notedot" aria-label="Has a comment">💬</span>` : ''}${
                       late ? html`<span class="lv-notedot" style="right:auto;left:2px" title=${'Late — ' + late.time} aria-label="Late arrival">⏰</span>` : ''}${
@@ -1868,7 +1881,7 @@ function Board() {
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.pref}`} title="A standing preference: a preferred day off, an off weekend">Prefers off</span>
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.unavail}`} title="An Unavailable day from Driver preferences (school, second job…) — never scheduled by the build">⛔ Unavailable</span>
         <span class="lv-sw" style=${`background:${SHIFT_COLORS.mark}`}>Called out / No-show</span>
-        <span class="lv-sw" style="background:transparent;border:2px solid #9aa3b2" title="Their shift after they left the company — the slot is open">Left the company</span>
+        <span class="lv-sw" style="background:transparent;border:2px solid #9aa3b2" title="A shift of someone who left the company or isn't active on Amazon — it needs someone else">Left / inactive on Amazon</span>
         <span class="lv-sw lv-sw-route">Has a route (Route Tracker)</span>
         <span class="lv-sw lv-amz" style=${`background:${SHIFT_COLORS.other}`} title="Amazon's roster has them that day (read after a Week plan save, at 3 PM, or with Read Amazon again)"><span>Rostered in Amazon</span></span>
       </div>

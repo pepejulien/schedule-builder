@@ -1,7 +1,7 @@
 // The Live board's "Left the company — shifts to cover" box (card #3195): which shifts still need covering
 // (lib/inactive.js openLeftShift) and its Hide / Show store (public/app/live/left-hide.js).   node tests/left_hide_test.mjs
 import { openLeftShift } from '../public/app/lib/inactive.js';
-import { leftKeys, newLeftKeys, loadLeftHide, saveLeftHide } from '../public/app/live/left-hide.js';
+import { leftKeys, newLeftKeys, loadLeftHide, saveLeftHide, staysShown } from '../public/app/live/left-hide.js';
 
 let pass = 0, fail = 0;
 const fails = [];
@@ -32,6 +32,16 @@ eq('leftKeys: sorted, unique', leftKeys([{ name: 'Bo Lee', date: '2026-12-01' },
 eq('newLeftKeys: shown = none new', newLeftKeys({ hidden: false, keys: [] }, ['A|1']), []);
 eq('newLeftKeys: a shift not there when hidden', newLeftKeys({ hidden: true, keys: ['A|1'] }, ['A|1', 'B|2']), ['B|2']);
 eq('newLeftKeys: shifts that went away don\'t count', newLeftKeys({ hidden: true, keys: ['A|1', 'C|3'] }, ['A|1']), []);
+
+// ---- Hide never folds an inactive-on-Amazon driver's shift today or tomorrow (request #3577) ----
+{
+  const am = { why: 'amazon' };
+  eq('inactive: today and tomorrow stay', [staysShown(am, T, T), staysShown(am, '2026-11-29', T)], [true, true]);
+  eq('inactive: a later or past day folds', [staysShown(am, '2026-11-30', T), staysShown(am, '2026-11-27', T)], [false, false]);
+  eq('tomorrow across a year end', staysShown(am, '2027-01-01', '2026-12-31'), true);
+  eq('left the company: folds, today too', ['left', 'roster', 'end'].map((why) => staysShown({ why }, T, T)), [false, false, false]);
+  eq('still here / no today: no', [staysShown(false, T, T), staysShown(am, T, '')], [false, false]);
+}
 
 // ---- store, per login ----
 eq('nothing saved: shown', loadLeftHide('u1'), { hidden: false, keys: [] });

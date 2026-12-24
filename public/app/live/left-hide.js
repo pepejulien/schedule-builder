@@ -4,7 +4,16 @@
 // {hidden: true, keys: [sorted 'name|date' of the open shifts the box showed when it was hidden]}.
 // Hidden, it stays a one-line header; a shift that isn't in `keys` (someone new left, a new open shift) shows as an
 // orange "+N new" chip on it, so nothing is missed. Show clears it. No login = nothing remembered (shown).
+// The "Inactive on Amazon" box above it (2026-12-24, request #3577) folds with the same button and saved value, but a
+// shift there for today or tomorrow is never folded away (staysShown).
+import { isInactive } from '../lib/inactive.js';
+import { parseISODate, toISODate, addDays } from '../lib/weeks.js';
+
 const STORE = 'sb-live-hide-left:';
+
+// gone = the driver's goneOn answer that day -> true = this shift shows even with Hide on   (pure)
+export const staysShown = (gone, date, todayISO) => isInactive(gone) && !!todayISO
+  && (date === todayISO || date === toISODate(addDays(parseISODate(todayISO), 1)));
 
 // rows = [{name, date}] (the open shifts shown) -> sorted unique 'name|date'
 export const leftKeys = (rows) => [...new Set((rows || []).filter((r) => r && r.name && r.date).map((r) => `${r.name}|${r.date}`))].sort();

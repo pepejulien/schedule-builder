@@ -1,4 +1,17 @@
-# Live board: "Left the company — shifts to cover"
+# Live board: "Inactive on Amazon" and "Left the company" — shifts to cover
+
+> **Inactive on Amazon is its own box (2026-12-24, request #3577 — McCloy suspended, Barnes on workers' comp; both
+> were shown as "Left").** `inactiveIndex` tells the two apart from what dispatch/lists already sends: a `leftInfo`
+> entry **with an `endDate`** = left (`why: 'roster'`); **blank `endDate`** = off Amazon's active list, departure not
+> confirmed (`why: 'amazon'`, `isInactive`). The board's own "left the company" mark (`why: 'left'`) beats 'amazon'.
+> A former driver whose roster record has no end date also reads as inactive until someone fills it in.
+> - 'amazon' drivers get their own box above "Left the company": **"Inactive on Amazon — shifts to cover"**, amber chip
+>   "Inactive on Amazon" (`leftChip`, `leftTip`), week grid and phone day view. Never worded as "left".
+> - **Hide** folds both boxes (one saved value), but an 'amazon' driver's shift **today or tomorrow** always shows
+>   (`left-hide.js staysShown`): in the week grid their whole row stays; in the day view that day's box has no Hide.
+> - Same for both kinds: out of the build (`goneForWeek`), out of the top counts, `openLeftShift`, never offered a
+>   shift. `lastDaysInWeek` still uses real end dates only. No shift is changed and nothing is written.
+> - The switch is now "Show drivers who left or are inactive".
 
 > **Only open shifts, and a Hide button (2026-11-28, card #3195 — Misty's idea #1704).** The box at the top of the
 > Live board's week grid (and the phone's day view) lists a driver who left only while they still leave a shift to
@@ -6,7 +19,7 @@
 > the shift the board's "left the company" took off (the mark's `was`) while that day is still short (a backup:
 > `backup_filled < backup`, else `routes_filled < routes` — once someone is given it, it's covered), or a shift still
 > on the schedule under them. Past days and covered shifts no longer keep anyone listed; such a driver is then
-> hidden like any driver who left ("Show drivers who left" brings the row back). The board's `left` field is the
+> hidden like any driver who left ("Show drivers who left or are inactive" brings the row back). The board's `left` field is the
 > weekday they stop on ('Fri'); `goneOn` now turns it into that week's date (it was compared as a date and never
 > matched).
 >

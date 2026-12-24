@@ -299,7 +299,7 @@ export function StepFiles() {
           <button class="link" onClick=${() => leaveOut(x.name)}>leave out</button>`)}.
         A new hire needs a training pair in <b>Trainers & settings</b>.<//>` : ''}
       ${avail && avail.source !== 'live' && (avail.leftOut || []).length ? html`<p class="muted small" style="margin:6px 2px 0">
-        Left the company (Amazon offboarded, or former on the roster), so left out of the build:${' '}
+        Left the company, or inactive on Amazon (suspended, on leave…), so left out of the build:${' '}
         ${avail.leftOut.map((n, i) => html`${i ? ', ' : ''}${n} <button class="link" onClick=${() => keepIn(n)}>keep</button>`)}.</p>` : ''}
       ${avail && avail.source !== 'live' && prior.bytes ? html`<p class="muted" style="margin:6px 2px 0">Wrong way round?${' '}<button class="link" onClick=${swap}>Swap the two files</button></p>` : ''}
 

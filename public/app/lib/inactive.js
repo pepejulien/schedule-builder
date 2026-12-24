@@ -12,12 +12,15 @@
 // can't mean left. When dispatch/lists carries `leftInfo` {name: {tid, endDate, aliases}} (the roster's
 // drivers who are former or Amazon-offboarded), someone off `drivers` is gone only if they match an entry
 // there; anyone else (new, not on Amazon yet, no record) stays. A list written before that field = the old rule.
+// Left or only inactive (2026-12-24, request #3577: McCloy suspended, Barnes on workers' comp, both shown as "Left"):
+// a leftInfo entry with an endDate = left (why 'roster'); a blank endDate = off Amazon's active list, departure not
+// confirmed (why 'amazon') — never worded as "left". Both are truthy = can't work, so the build leaves out both.
 
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const flKey = (s) => { const t = fold(s).replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean); return t.length ? t[0] + '|' + t[t.length - 1] : ''; };
 
-// active = activeListOnce()'s answer {drivers: [name], info: {name: {tid, hireDate, cert, endDate?}}, left?: {name: {tid}}} | null
-// -> (name, tid, dateISO) => false | {why: 'roster' | 'end', endDate?}   (pure)
+// active = activeListOnce()'s answer {drivers: [name], info: {name: {tid, hireDate, cert, endDate?}}, left?: {name: {tid, endDate, aliases}}} | null
+// -> (name, tid, dateISO) => false | {why: 'roster' | 'amazon' | 'end', endDate?}   (pure)
 export function inactiveIndex(active) {
   if (!active || !Array.isArray(active.drivers) || !active.drivers.length) return () => false;
   const info = active.info && typeof active.info === 'object' ? active.info : {};
@@ -33,26 +36,27 @@ export function inactiveIndex(active) {
   }
   // the positive sign: the roster's former / offboarded drivers (null = an older list without it -> the old rule)
   const leftOf = active.left && typeof active.left === 'object' ? active.left : null;
-  const lTid = new Set(), lName = new Map(), lFl = new Map();   // name / first|last -> that entry's TID ('' = none)
+  const lTid = new Map(), lName = new Map(), lFl = new Map();   // TID / name / first|last -> {tid ('' = none), why}
   for (const [n, d0] of Object.entries(leftOf || {})) {
     const d = d0 && typeof d0 === 'object' ? d0 : {};
     const lt = String(d.tid || '').trim().toUpperCase();
-    if (lt) lTid.add(lt);
+    const e = { tid: lt, why: /^\d{4}-\d{2}-\d{2}/.test(String(d.endDate || '')) ? 'roster' : 'amazon' };
+    if (lt && !lTid.has(lt)) lTid.set(lt, e);
     for (const a of [n, ...(Array.isArray(d.aliases) ? d.aliases : [])]) {
-      if (!lName.has(fold(a))) lName.set(fold(a), lt);
-      if (flKey(a) && !lFl.has(flKey(a))) lFl.set(flKey(a), lt);
+      if (!lName.has(fold(a))) lName.set(fold(a), e);
+      if (flKey(a) && !lFl.has(flKey(a))) lFl.set(flKey(a), e);
     }
   }
-  const left = (name, t) => {
-    if (!leftOf) return true;
-    if (t && lTid.has(t)) return true;
-    const lt = lName.has(fold(name)) ? lName.get(fold(name)) : lFl.get(flKey(name));
-    return lt !== undefined && (!t || !lt || lt === t);     // a different Transporter ID = someone else
+  const left = (name, t) => {     // -> the why, or '' = still here
+    if (!leftOf) return 'roster';
+    if (t && lTid.has(t)) return lTid.get(t).why;
+    const e = lName.has(fold(name)) ? lName.get(fold(name)) : lFl.get(flKey(name));
+    return e && (!t || !e.tid || e.tid === t) ? e.why : '';     // a different Transporter ID = someone else
   };
   return (name, tid, dateISO) => {
     const t = String(tid || '').trim().toUpperCase();
     const end = t && byTid.has(t) ? byTid.get(t) : byName.has(fold(name)) ? byName.get(fold(name)) : byFl.get(flKey(name));
-    if (end === undefined) return left(name, t) ? { why: 'roster' } : false;
+    if (end === undefined) { const why = left(name, t); return why ? { why } : false; }
     return end && dateISO && end < dateISO ? { why: 'end', endDate: end } : false;
   };
 }
@@ -107,8 +111,13 @@ export function openLeftShift(cellValue, leftWas, dd, todayISO) {
     : (Number(dd.routes_filled) || 0) < (Number(dd.routes) || 0);
 }
 
+// off Amazon's active list, but nobody confirmed they left (suspended, on leave, workers' comp…)
+export const isInactive = (g) => !!g && g.why === 'amazon';
+export const leftChip = (g) => (isInactive(g) ? 'Inactive on Amazon' : 'Left');
+
 export const leftTip =(g) => (g && g.why === 'end' ? `Left the company (last day ${g.endDate}) — give this shift to someone else`
   : g && g.why === 'left' ? 'Left the company — give this shift to someone else'
+  : isInactive(g) ? "Amazon doesn't have this driver as active, so they can't take a route. Take the shift off or give it to someone else."
   : 'No longer with us (Amazon offboarded or marked former on the roster) — give this shift to someone else');
 
 // A day's head counts without the drivers who left (2026-12-08, Jose: JoeDon Nippert): someone offboarded on the

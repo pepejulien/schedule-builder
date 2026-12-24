@@ -6,8 +6,8 @@ import { cellInfo, WAVE_COLORS, SHIFT_COLORS } from './live-model.js';
 import { parseISODate } from '../lib/weeks.js';
 import { headCounts } from './offers-model.js';
 import { lockOf, lockTip } from '../lib/locks.js';
-import { isWorkCell, leftTip, openLeftShift, countsWithoutGone } from '../lib/inactive.js';
-import { leftKeys, newLeftKeys } from './left-hide.js';
+import { isWorkCell, leftTip, leftChip, isInactive, openLeftShift, countsWithoutGone } from '../lib/inactive.js';
+import { leftKeys, newLeftKeys, staysShown } from './left-hide.js';
 
 // "10:05 AM" < "10:25 AM" < "1:05 PM"
 const waveMins = (w) => { const m = String(w).match(/(\d{1,2}):(\d{2}) ([AP]M)/); if (!m) return 9999;
@@ -38,7 +38,7 @@ export function DayPills({ view, day, today, onPick, dot }) {
 }
 
 // goneOn(x, ISO) (2026-11-22): left the company that day — hidden when they have no work that day
-// (unless showGone), else tagged Left so the shift gets covered
+// (unless showGone), else tagged Left / Inactive on Amazon so the shift gets covered
 export function DayList({ view, viewRT, day, match, searching, Block, subLine, routeFor, amzFor = () => undefined, bkFor, markOf, notes, lates, locks, risks,
   ready, busy, onCell, onCounts, onFind, strip, onPost, offerLine, goneOn = () => false, showGone = false,
   today = '', leftHide = null, onLeftHide = null, leftAll = [] }) {
@@ -85,9 +85,9 @@ export function DayList({ view, viewRT, day, match, searching, Block, subLine, r
     const lk = lockOf(locks, x.name, dd.date);     // a locked day (2026-11-20), read-only here
     const body = html`
       <div class=${'lvd-blk' + (hot ? ' lv-over' : '')}>${r.c.kind === 'empty' && r.route == null && r.rtBk == null && !r.left && !r.amz
-        ? html`<span class="lvd-none">—</span>` : html`<${Block} v=${r.v} route=${r.route} bk=${r.rtBk} left=${r.left} amz=${r.amz} />`}</div>
+        ? html`<span class="lvd-none">—</span>` : html`<${Block} v=${r.v} route=${r.route} bk=${r.rtBk} left=${r.left} inactive=${isInactive(r.gone)} amz=${r.amz} />`}</div>
       <div class="lvd-who">
-        <b>${x.name}</b>${r.gone ? html` <span class="chip gray" title=${leftTip(r.gone)}>Left</span>` : ''}${notes[k] ? html` <span aria-label="Has a comment">💬</span>` : ''}${lates[k] ? html` <span title=${'Late — ' + lates[k].time} aria-label="Late arrival">⏰</span>` : ''}${
+        <b>${x.name}</b>${r.gone ? html` <span class="chip ${isInactive(r.gone) ? 'amber' : 'gray'}" title=${leftTip(r.gone)}>${leftChip(r.gone)}</span>` : ''}${notes[k] ? html` <span aria-label="Has a comment">💬</span>` : ''}${lates[k] ? html` <span title=${'Late — ' + lates[k].time} aria-label="Late arrival">⏰</span>` : ''}${
           lk ? html` <span title=${lockTip(lk)} aria-label=${lockTip(lk)}>🔒</span>` : ''}
         ${r.c.partner ? html`<div class="lv-sub">${r.c.kind === 'trainer' ? 'Training' : 'Trainer'}: ${r.c.partner}</div>` : ''}
         ${subLine(x)}
@@ -129,17 +129,22 @@ export function DayList({ view, viewRT, day, match, searching, Block, subLine, r
       ${openR ? html`<button class="small" onClick=${() => onFind(dd.day, 'road')}>${openR} route${openR === 1 ? '' : 's'} open — find someone</button>` : ''}
       ${openB ? html`<button class="small" onClick=${() => onFind(dd.day, 'backup')}>${openB} backup${openB === 1 ? '' : 's'} open — find someone</button>` : ''}
     </div>` : ''}
-    ${(() => {   // Hide / Show (left-hide.js, the same saved value as the week grid's box)
-      if (!g.left.length) return '';
-      const hid = !!(leftHide && leftHide.hidden), now = leftKeys(g.left.map((r) => ({ name: r.x.name, date: dd.date })));
-      const nNew = newLeftKeys(leftHide, now).length;
-      const tog = onLeftHide ? html`<button class="link small lv-lefttog" aria-expanded=${!hid} data-spark="left-hide"
-        onClick=${() => onLeftHide(hid ? { hidden: false, keys: [] } : { hidden: true, keys: [...leftAll, ...now] })}>${hid ? 'Show ▸' : 'Hide ▾'}</button>` : '';
-      const head = html`${hid ? `Left the company — ${g.left.length} shift${g.left.length === 1 ? '' : 's'} to cover` : 'Left the company — shift to cover'}${
+    ${[['inactive', 'Inactive on Amazon', g.left.filter((r) => isInactive(r.gone))],
+      ['left', 'Left the company', g.left.filter((r) => !isInactive(r.gone))]].map(([key, title, rows]) => {
+      // Hide / Show (left-hide.js, the same saved value as the week grid's boxes); an inactive driver's shift
+      // today or tomorrow has no Hide: it always shows
+      if (!rows.length) return '';
+      const stay = rows.every((r) => staysShown(r.gone, dd.date, today));
+      const hid = !stay && !!(leftHide && leftHide.hidden);
+      const nNew = newLeftKeys(leftHide, leftKeys(rows.map((r) => ({ name: r.x.name, date: dd.date })))).length;
+      const all = leftKeys(g.left.map((r) => ({ name: r.x.name, date: dd.date })));
+      const tog = onLeftHide && !stay ? html`<button class="link small lv-lefttog" aria-expanded=${!hid} data-spark="left-hide"
+        onClick=${() => onLeftHide(hid ? { hidden: false, keys: [] } : { hidden: true, keys: [...leftAll, ...all] })}>${hid ? 'Show ▸' : 'Hide ▾'}</button>` : '';
+      const head = html`${hid ? `${title} — ${rows.length} shift${rows.length === 1 ? '' : 's'} to cover` : `${title} — shift${key === 'inactive' ? 's' : ''} to cover`}${
         hid && nNew ? html` <span class="chip lv-leftnew" title="Shifts to cover that came up since you hid this">+${nNew} new</span>` : ''}`;
-      if (hid) return html`<div class="lvd-sec" key="left"><div class="lvd-head">${head}${tog}</div></div>`;
-      return section('left', head, g.left, byName, { right: html`<span class="lvd-n">${g.left.length}</span>${tog}` });
-    })()}
+      if (hid) return html`<div class="lvd-sec" key=${key}><div class="lvd-head">${head}${tog}</div></div>`;
+      return section(key, head, rows, byName, { right: html`<span class="lvd-n">${rows.length}</span>${tog}` });
+    })}
     ${waves.map((w) => {
       const rows = g.wave[w] || [];
       const want = (dd.waves || {})[w] || 0;

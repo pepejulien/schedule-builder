@@ -145,8 +145,8 @@
 > **Drivers who left (2026-11-22, card #1426):** one "inactive driver" test, `app/lib/inactive.js` — roster status
 > former OR Amazon offboarded (= not on Firestore `dispatch/lists.drivers`) OR `driverInfo[name].endDate` before the
 > day. The Live board hides their rows on a week (phone: a day) where they have no work, tags the ones who still
-> do **Left**, keeps them out of "Who can work extra?" / "give this shift to someone else", and has a **Show drivers
-> who left** toggle. The build leaves them out of an availability export (with a *keep* link). Read fresh each
+> do **Left** (or **Inactive on Amazon** when the roster has no end date — `docs/live-left-box.md`), keeps them out of
+> "Who can work extra?" / "give this shift to someone else", and has a **Show drivers who left or are inactive** toggle. The build leaves them out of an availability export (with a *keep* link). Read fresh each
 > time; nothing saved is changed. Test: `node tests/inactive_test.mjs`.
 > **Their time off (card #1511):** on the Requests page (and its nav badge) the same test drops, from today on, their
 > days off and their waiting / approved day-off reviews — from the list, the off counts and the alert

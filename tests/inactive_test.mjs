@@ -1,7 +1,7 @@
 // Drivers who left (2026-11-22, card #1426): public/app/lib/inactive.js — the one "inactive driver" test,
 // plus the build's exclude of the ones left out.
 //   node tests/inactive_test.mjs
-import { inactiveIndex, goneForWeek, isWorkCell, leftTip, countsWithoutGone } from '../public/app/lib/inactive.js';
+import { inactiveIndex, goneForWeek, lastDaysInWeek, isWorkCell, leftTip, leftChip, countsWithoutGone } from '../public/app/lib/inactive.js';
 import { assembleFromWizard } from '../public/app/build-inputs.js';
 import { withoutGone, dayViews, conflictsOf, reviewsWaiting } from '../public/app/live/requests-model.js';
 import { weekUnavailable } from '../public/app/lib/driver-prefs.js';
@@ -49,9 +49,20 @@ eq('empty list = nobody gone', inactiveIndex({ drivers: [], info: {} })('Austin 
   const g3 = inactiveIndex(a3);
   eq('new hire not on Amazon yet = still here', g3('Jade Alina Ybarra', '', '2026-12-16'), false);
   eq('new hire with a TID = still here', g3('Jamei Darlene Myers', 'NEW1', '2026-12-16'), false);
-  eq('offboarded = gone', g3('Austin Edward Bowen', '', '2026-12-16'), { why: 'roster' });
-  eq('offboarded, first|last + TID', g3('Austin Bowen', 'ab7', '2026-12-16'), { why: 'roster' });
-  eq('left TID alone = gone', g3('Somebody Renamed', 'AB7', '2026-12-16'), { why: 'roster' });
+  // blank endDate = inactive on Amazon, not confirmed left (2026-12-24, request #3577); endDate set = left
+  eq('offboarded, no end date = inactive on Amazon', g3('Austin Edward Bowen', '', '2026-12-16'), { why: 'amazon' });
+  eq('inactive, first|last + TID', g3('Austin Bowen', 'ab7', '2026-12-16'), { why: 'amazon' });
+  eq('inactive, TID alone', g3('Somebody Renamed', 'AB7', '2026-12-16'), { why: 'amazon' });
+  eq('build leaves out both kinds', goneForWeek(['Carl Former', 'Austin Edward Bowen', 'Alex Keller'], a3, '2026-12-13'),
+    ['Carl Former', 'Austin Edward Bowen']);
+  eq('last days: neither kind has one inside the week', lastDaysInWeek(['Carl Former', 'Austin Edward Bowen'], a3, '2026-12-13'), {});
+  eq('last days: a real end date still works', lastDaysInWeek(['Dana Leaving', 'Austin Edward Bowen'], a3, '2026-11-22'), { 'Dana Leaving': '2026-11-25' });
+  const cd = { day: 'Wed', date: '2026-12-16', routes: 5, routes_filled: 5, backup: 1, backup_filled: 1 };
+  eq('counts leave out both kinds', countsWithoutGone(cd, [{ name: 'Carl Former', cells: { Wed: '10:25 AM' } },
+    { name: 'Austin Edward Bowen', cells: { Wed: '10:25 AM Backup' } }], (x, iso) => g3(x.name, '', iso), '2026-12-16'), { ...cd, routes_filled: 4, backup_filled: 0 });
+  ok('inactive is never worded as left', leftChip(g3('Austin Edward Bowen')) === 'Inactive on Amazon'
+    && !/left|no longer/i.test(leftTip(g3('Austin Edward Bowen'))), leftTip(g3('Austin Edward Bowen')));
+  eq('left keeps its chip', leftChip(g3('Carl Former')), 'Left');
   eq('same name, other TID = someone else', g3('Austin Bowen', 'ZZ9', '2026-12-16'), false);
   eq('former = gone', g3('Carl Former', '', '2026-12-16'), { why: 'roster' });
   eq('former by an old name', g3('Carl Old', '', '2026-12-16'), { why: 'roster' });
