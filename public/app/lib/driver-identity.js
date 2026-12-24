@@ -169,12 +169,14 @@ export function oldNameRows(ids, { timeoff, reviews, locks, prefs } = {}, fromIS
 // "Filed under an old name: Cara Lea Amos is now Cara Lea Wildman — day off on Sat 12/5"
 export const oldNameLine = (r) => `Filed under an old name: ${r.old} is now ${r.current} — ${r.what}${r.date ? ` on ${dayText(r.date)}` : ''}`;
 
-// dispatch/lists.driverInfo, read once and kept for a few minutes (null = couldn't read it: nobody is renamed)
-let infoCache = null;
-export function loadDriverInfo() {
-  if (!infoCache || Date.now() - infoCache.at > 5 * 60e3) {
-    infoCache = { at: Date.now(), p: import('../api.js').then((api) => api.activeListOnce()).then((x) => (x && x.info) || null, () => null) };
+// dispatch/lists as activeListOnce() hands it over ({drivers, info, left}), read once and kept for a few minutes
+// (null = couldn't read it: nobody is renamed, nobody is inactive)
+let listCache = null;
+export function loadActiveList() {
+  if (!listCache || Date.now() - listCache.at > 5 * 60e3) {
+    listCache = { at: Date.now(), p: import('../api.js').then((api) => api.activeListOnce()).then((x) => x || null, () => null) };
   }
-  return infoCache.p;
+  return listCache.p;
 }
+export const loadDriverInfo = () => loadActiveList().then((x) => (x && x.info) || null);
 export const loadDriverIds = () => loadDriverInfo().then(driverIds);

@@ -947,7 +947,8 @@ html.jajb-dark .dv-legend dd { color: #a1a1a6; }
   select.lv-wksel { flex: 1; width: 0; field-sizing: fixed; text-overflow: ellipsis; }
   #lv-gridcard > .row > div:first-child { flex: 1 1 100%; min-width: 0; }
   .lv-grid th.lv-namecol, .lv-grid td.lv-namecol { min-width: 96px; max-width: 120px; padding-left: 6px; padding-right: 6px; }
-  .lv-grid td.lv-namecol .chip { display: none; }
+  .lv-grid td.lv-namecol .chip:not(.gone-chip) { display: none; }
+  .lv-grid td.lv-namecol .gone-chip { white-space: normal; }
   .lv-grid td.lv-cell { min-width: 66px; }
   .lv-grid thead th:not(.lv-namecol) { white-space: normal; padding-left: 4px; padding-right: 4px; font-size: 10.5px; }
   .lv-grid .lv-fillbtn > span { display: block; }

@@ -14,6 +14,7 @@
 import { dayLabel, timeLabel, offerWhat, offerCounts, stripStatus, dayOffers, isCancelled } from './offers-model.js';
 import { normPref, prefOffDays } from '../lib/driver-prefs.js';
 import { renameTimeoff, renameReviews, oldNameRows, currentName } from '../lib/driver-identity.js';
+import { nameMatch } from '../lib/driver-search.js';
 
 export const APP_BY = 'Driver app';
 export const SPAN = 14;     // "Next 14 days" / "Past 14 days"
@@ -272,13 +273,10 @@ export function monthGrid(ym) {
   return { label: `${MONTHS[m - 1]} ${y}`, weeks: [0, 1, 2, 3, 4, 5].map((k) => shiftISO(start, 7 * k)), cells };
 }
 
-// The driver filter: '' = everyone; else the same name (case / accents aside), or a part of it.
-export function driverMatch(name, driver) {
-  const d = fold(driver);
-  if (!d) return true;
-  const n = fold(name);
-  return n === d || n.includes(d);
-}
+// The driver filter: '' = everyone; else the shared search (lib/driver-search.js: every word typed is in the name,
+// or in one of their other names when `ids`, the roster's driver ids, are given).
+export const driverMatch = (name, driver, ids) => nameMatch(driver, name,
+  driver && ids && ids.byAlias ? [...ids.byAlias].filter(([, n]) => n === name).map(([a]) => a) : []);
 
 const PENDING = new Set(['waiting', 'pending']);   // a counter is a 'pending' take too
 const offerDone = (o, c) => o.status === 'closed' || o.status === 'filled' || o.status === 'expired' || (c.offered > 0 && c.taken >= c.offered);
@@ -445,11 +443,11 @@ export const offMode = (m) => (OFF_MODES.includes(m) ? m : 'requested');
 // Both: `also` = the drivers on BOTH lists (asked off AND their preferences keep them off) — counted once, as
 // requested, so they're left out of `weekly`; the panel lists them greyed so 10 + 16 − 1 = 25 adds up on screen
 // (Jose 2026-10-19). [] in the other modes.
-export function offCounts(mode, offNames, prefsDoc, activeNames, date, driver = '') {
+export function offCounts(mode, offNames, prefsDoc, activeNames, date, driver = '', ids = null) {
   const m = offMode(mode);
   const seen = new Set();
   const requested = (offNames || []).filter((n) => { const f = fold(n); if (!f || seen.has(f)) return false; seen.add(f); return true; });
-  const weeklyAll = m === 'requested' ? [] : standingUnavailable(prefsDoc, activeNames, date).filter((u) => driverMatch(u.name, driver));
+  const weeklyAll = m === 'requested' ? [] : standingUnavailable(prefsDoc, activeNames, date).filter((u) => driverMatch(u.name, driver, ids));
   const weekly = m === 'both' ? weeklyAll.filter((u) => !seen.has(fold(u.name))) : weeklyAll;
   const also = m === 'both' ? weeklyAll.filter((u) => seen.has(fold(u.name))) : [];
   const shownRequested = m === 'weekly' ? [] : requested;
@@ -532,7 +530,7 @@ export function dayViews(from, to, src, filter = {}) {
   const s = src || {};
   const takesOf = (o) => (s.takesById || {})[o.id];
   // a take made under a driver's old name is theirs under the current one (#1714; Transporter ID first) — read only
-  const takeMatch = (t) => driverMatch(currentName(s.ids, t.name, t.tid), driver) || driverMatch(t.name, driver);
+  const takeMatch = (t) => driverMatch(currentName(s.ids, t.name, t.tid), driver, s.ids) || driverMatch(t.name, driver);
   const out = {};
   for (let d = from; d <= to; d = shiftISO(d, 1)) {
     out[d] = { waiting: [], offs: [], denied: [], offers: [], cancelled: [], chips: [], blocked: blockedOf(s.blocked, d), counts: null,
@@ -540,10 +538,10 @@ export function dayViews(from, to, src, filter = {}) {
   }
   if (show === 'all' || show === 'off') {
     for (const r of requestRows(s.offByWeek, s.smByWeek, { from, to, trades: s.trades, ids: s.ids })) {
-      if (out[r.day] && driverMatch(r.name, driver)) out[r.day].offs.push(r);
+      if (out[r.day] && driverMatch(r.name, driver, s.ids)) out[r.day].offs.push(r);
     }
     for (const r of s.reviews || []) {
-      if (!r || !out[r.day] || !driverMatch(r.name, driver)) continue;
+      if (!r || !out[r.day] || !driverMatch(r.name, driver, s.ids)) continue;
       const v = out[r.day];
       const week = r.week || sundayOf(r.day);
       const live = scheduleStatus((s.smByWeek || {})[week], r.name, r.day);
@@ -564,7 +562,7 @@ export function dayViews(from, to, src, filter = {}) {
     }
     // the off counts of the selected mode (the offs are already driver-filtered; offCounts filters the weekly)
     for (const [date, v] of Object.entries(out)) {
-      v.counts = offCounts(filter.counts, v.offs.map((r) => r.name), s.prefs, s.activeNames, date, driver);
+      v.counts = offCounts(filter.counts, v.offs.map((r) => r.name), s.prefs, s.activeNames, date, driver, s.ids);
     }
   }
   const kinds = show === 'all' ? ['vet', 'vto'] : show === 'vet' || show === 'vto' ? [show] : [];

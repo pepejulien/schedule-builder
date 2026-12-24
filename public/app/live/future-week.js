@@ -11,13 +11,13 @@ import { canTimeoff, watchTimeoff, saveTimeoff, clearTimeoff, canEditLocks, watc
 import { loadDriverPrefs, loadDriverRoster, saveDriverPref, weekUnavailable, WHY_LABEL, prefSummary, prefHasLimit } from '../lib/driver-prefs.js';
 import { lockOf, lockConflicts, conflictLine, conflictQuestion, lockShift, lockShort, lockLine } from '../lib/locks.js';
 import { LockMark } from './lock-mark.js';
-import { loadDriverIds, renameTimeoff, renameLocks, renamePrefs, renameReviews, oldNameRows, oldNameLine } from '../lib/driver-identity.js';
+import { loadDriverIds, loadActiveList, renameTimeoff, renameLocks, renamePrefs, renameReviews, oldNameRows, oldNameLine } from '../lib/driver-identity.js';
+import { inactiveIndex, isInactive, leftChip, INACTIVE_NOTE } from '../lib/inactive.js';
+import { rowShown, otherNames, missingInactive } from '../lib/driver-search.js';
 import { DAYS } from '../lib/waves.js';
 import { parseISODate, toISODate, addDays } from '../lib/weeks.js';
 import { SHIFT_COLORS, todayISO } from './live-model.js';
 
-// search ignores case and accents, as on the board ("jose" finds "José")
-const fold = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 // name matching as driver-prefs.js does it
 const nkey = (s) => String(s || '').trim().toLowerCase();
 const shortDate = (iso) => { const d = parseISODate(iso); return `${d.getMonth() + 1}/${d.getDate()}`; };
@@ -223,7 +223,7 @@ function DayMenu({ week, m, canEdit, prefs, onPrefs, onClose, lock, canLock, tra
         ${why === 'days' ? html`<button class="small" disabled=${saving} onClick=${canAgain}>${saving ? 'Saving…' : `Can work ${full}s again`}</button>` : ''}
         <button class="small" disabled=${saving} onClick=${() => openDriver(name)}>Edit preferences</button>
         <button class="small" disabled=${saving} onClick=${() => setForm(true)}>Mark day off anyway</button></div>`}
-    ${!lock && canLock && !confirm ? html`<div class="row fw-menu-acts lk-acts">
+    ${!lock && canLock && !confirm && !m.inactive ? html`<div class="row fw-menu-acts lk-acts">
       <button class="small" disabled=${saving} onClick=${() => setLocking(true)}>🔒 Lock: working this day</button></div>` : ''}
   </div>`;
 }
@@ -241,6 +241,8 @@ export function FutureWeek({ week, label }) {
   const [trainers, setTrainers] = useState([]);  // the marked trainers (Trainers & settings), for a training lock
   const [unlocking, setUnlocking] = useState(false);
   const [ids, setIds] = useState(null);          // the roster's Transporter IDs + old names (#1714; null = by name only)
+  // the roster's active list, for the search: who is only inactive on Amazon + everyone's other names (#3593)
+  const [who, setWho] = useState({ active: null, inactive: () => false, namesOf: () => [] });
   const wrap = useRef(null);
   const menuEl = useRef(null);
 
@@ -248,6 +250,10 @@ export function FutureWeek({ week, label }) {
     let alive = true;
     rosterOnce().then((r) => { if (alive) setRoster(r || []); }, () => { if (alive) setRoster([]); });
     loadDriverIds().then((x) => { if (alive) setIds(x); }, () => {});
+    loadActiveList().then((x) => {
+      const g = inactiveIndex(x);
+      if (alive) setWho({ active: x, inactive: (n, tid) => isInactive(g(n, tid)), namesOf: otherNames(x) });
+    }, () => {});
     loadDriverPrefs().then((p) => { if (alive) setPrefs(p); }, () => { if (alive) setPrefs({ v: 1, drivers: {} }); });
     storeGet('standing/config.json').then((c) => { if (alive && c && Array.isArray(c.trainers)) setTrainers(c.trainers); }, () => {});
     return () => { alive = false; };
@@ -297,8 +303,15 @@ export function FutureWeek({ week, label }) {
   const weekLocks = Object.values(locks).filter((l) => l && l.driverKey && l.date >= week && l.date <= end);
   for (const l of weekLocks) if (!names.has(nkey(l.driverKey))) names.set(nkey(l.driverKey), String(l.driverKey).trim());
   const all = [...names.values()].sort((a, b) => a.localeCompare(b));
-  const rows = all.filter((n) => (!q.trim() || fold(n).includes(fold(q.trim())))
-    && (!only || Object.keys(unav[nkey(n)] || {}).length));
+  // a typed name also finds who is only inactive on Amazon (never someone who left), so a day off can be entered
+  // for them (2026-12-24, #3593); without a search they stay off the list, and they never count in the line on top
+  const searching = !!q.trim();
+  const tidOf = new Map(roster.map((r) => [nkey(r.name), r.tid]));
+  const inactive = (n) => who.inactive(n, tidOf.get(nkey(n)));
+  const hidden = new Set(!searching ? [] : [...roster.filter((r) => r.active === false && !names.has(nkey(r.name)) && inactive(r.name)).map((r) => r.name),
+    ...missingInactive(who.active, [...names.values(), ...roster.map((r) => r.name)])]);
+  const rows = [...all, ...hidden].filter((n) => rowShown(q, n, hidden.has(n), who.namesOf(n, tidOf.get(nkey(n))))
+    && (!only || Object.keys(unav[nkey(n)] || {}).length)).sort((a, b) => a.localeCompare(b));
   const asked = Object.values(unav).reduce((a, u) => a + Object.values(u).filter((x) => x.why === 'timeoff').length, 0);
   // drivers shown here (on the roster / still active) with a preference the build follows -- not a
   // note alone, not someone who left (2026-10-19)
@@ -328,7 +341,7 @@ export function FutureWeek({ week, label }) {
   // the open card follows what the watch says (e.g. someone else removed that day off)
   const live = menu ? (() => {
     const u = (unav[nkey(menu.name)] || {})[menu.day];
-    return { ...menu, why: u ? u.why : null, rec: recOf(menu.name, menu.date) };
+    return { ...menu, why: u ? u.why : null, rec: recOf(menu.name, menu.date), inactive: inactive(menu.name) };
   })() : null;
 
   return html`<div class="card">
@@ -365,7 +378,8 @@ export function FutureWeek({ week, label }) {
             const chips = prefSummary(prefOf[nkey(name)]);
             return html`<tr>
               <td class="lv-namecol"><button class="link lv-name" title=${`Open ${name} on the Drivers page`}
-                onClick=${() => openDriver(name)}>${name}</button>
+                onClick=${() => openDriver(name)}>${name}</button>${searching && inactive(name)
+                  ? html` <span class="chip amber gone-chip" title=${INACTIVE_NOTE}>${leftChip({ why: 'amazon' })}</span>` : ''}
                 ${chips.length ? html`<div class="lv-sub">${chips.join(' · ')}</div>` : ''}</td>
               ${days.map((d) => {
                 const x = u[d.day];

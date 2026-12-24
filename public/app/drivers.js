@@ -9,9 +9,10 @@ import { DAYS } from './lib/waves.js';
 import { parseISODate, toISODate, addDays } from './lib/weeks.js';
 import { canTimeoff, timeoffOnce, saveDriverDayOff, clearDriverDayOff, liveWeeks } from './api.js';
 import { loadDriverPrefs, saveDriverPref, loadDriverRoster, normPref, prefSummary, weekendOn, altDayOff } from './lib/driver-prefs.js';
-import { loadDriverIds, currentName, renamePrefs } from './lib/driver-identity.js';
+import { loadDriverIds, loadActiveList, currentName, renamePrefs } from './lib/driver-identity.js';
+import { inactiveIndex, isInactive, leftChip, INACTIVE_NOTE } from './lib/inactive.js';
+import { rowShown, otherNames, missingInactive } from './lib/driver-search.js';
 
-// case- and accent-insensitive, like the Live board's search
 const fold = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 const shift = (iso, n) => toISODate(addDays(parseISODate(iso), n));
 const md = (iso) => parseISODate(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -39,6 +40,8 @@ const AHEAD = 12;   // weeks past this one, as on the Live board
 // People who left (2026-12-13, Adam James Scott): off the cloud's active list (former, Amazon offboarded, not on
 // the roster) or being let go (pendingTerm) — loadDriverRoster marks them active: false. Their preferences stay
 // saved (a rehire gets them back); the list hides them unless "Show former" is on, kept on this device.
+// A typed name finds them anyway (2026-12-24, #3593). Someone only inactive on Amazon (lib/inactive.js isInactive) has
+// that chip instead of Former; with no preferences saved they show in a search only (searchOnly).
 const FORMER_KEY = 'dv_show_former';
 const readFormer = () => { try { return localStorage.getItem(FORMER_KEY) === '1'; } catch { return false; } };
 const saveFormer = (v) => { try { if (v) localStorage.setItem(FORMER_KEY, '1'); else localStorage.removeItem(FORMER_KEY); } catch { /* private window */ } };
@@ -328,7 +331,8 @@ function Editor({ name, pref, onSaved, onClose }) {
 export function Drivers() {
   const deepLink = useStore((s) => s.driversOpen);
   const [loading, setLoading] = useState(true);
-  const [roster, setRoster] = useState([]);        // [{name, former?}]
+  const [roster, setRoster] = useState([]);        // [{name, tid?, former?, inactive?, noPref?}]
+  const namesOf = useRef(() => []);                // (name, tid) -> their other names, for the search
   const [showFormer, setShowFormer] = useState(readFormer);
   const [prefs, setPrefs] = useState({});          // name -> Pref
   const ids = useRef(null);                        // lib/driver-identity.js driverIds (renamed drivers, #1714)
@@ -349,10 +353,18 @@ export function Drivers() {
       // everyone active (2026-10-09), plus anyone who left but still has preferences saved
       try { names = await loadDriverRoster({ active: true }); } catch { names = []; }
       const hasPref = new Set(Object.keys(doc.drivers).map(fold));
-      names = names.filter((r) => r.active !== false || hasPref.has(fold(r.name)))
-        .map((r) => ({ name: r.name, former: r.active === false }));
-      if (!names.length) names = Object.keys(doc.drivers).sort((a, b) => a.localeCompare(b)).map((name) => ({ name }));
+      const list = await loadActiveList();
+      const gone = inactiveIndex(list);
+      const everyone = names.map((r) => r.name);
+      names = names.map((r) => ({ name: r.name, tid: r.tid, former: r.active === false,
+        inactive: r.active === false && isInactive(gone(r.name, r.tid)), noPref: r.active === false && !hasPref.has(fold(r.name)) }))
+        .filter((r) => !r.noPref || r.inactive);
+      if (!names.some((r) => !r.noPref)) names = Object.keys(doc.drivers).sort((a, b) => a.localeCompare(b)).map((name) => ({ name }));
+      // inactive on Amazon and off the newest week: only the roster's own list still has them
+      names = [...names, ...missingInactive(list, [...everyone, ...names.map((r) => r.name)]).map((name) => ({ name, former: true, inactive: true, noPref: true }))]
+        .sort((a, b) => a.name.localeCompare(b.name));
       if (!live) return;
+      namesOf.current = otherNames(list);
       setPrefs(doc.drivers);
       setRoster(names);
       setLoading(false);
@@ -393,11 +405,12 @@ export function Drivers() {
 
   const onSaved = (doc) => { setPrefs(renamePrefs(doc, ids.current).drivers); setOpen(null); };
 
-  const qq = fold(q);
-  const former = new Set(roster.filter((r) => r.former).map((r) => r.name));
-  const shown = allNames().filter((n) => showFormer || !former.has(n));
+  const byName = new Map(roster.map((r) => [r.name, r]));
+  const searchOnly = new Set(roster.filter((r) => r.noPref && !prefOf(r.name)).map((r) => r.name));
+  const former = new Set(roster.filter((r) => r.former && !searchOnly.has(r.name)).map((r) => r.name));
+  const shown = allNames().filter((n) => !searchOnly.has(n) && (showFormer || !former.has(n)));
   const rows = allNames().filter((n) => n === open
-    || (shown.includes(n) && (!qq || fold(n).includes(qq)) && (!onlyPrefs || normPref(prefOf(n)))));
+    || (rowShown(q, n, !shown.includes(n), namesOf.current(n, (byName.get(n) || {}).tid)) && (!onlyPrefs || normPref(prefOf(n)))));
   const nWith = shown.filter((n) => normPref(prefOf(n))).length;
   const toggleFormer = (v) => { setShowFormer(v); saveFormer(v); };
 
@@ -423,11 +436,13 @@ export function Drivers() {
         const chips = prefSummary(p);
         const isOpen = n === open;
         const toggle = () => setOpen(isOpen ? null : n);
-        const gone = former.has(n);
+        const inactive = !!(byName.get(n) || {}).inactive;
+        const gone = former.has(n) && !inactive;
         return html`<div class=${'dv-item' + (isOpen ? ' open' : '') + (gone ? ' dv-former' : '')} data-dv=${fold(n)} key=${n}>
           <div class="dv-row" role="button" tabIndex="0" aria-expanded=${isOpen} onClick=${toggle}
             onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}>
-            <span class="dv-name">${n}${gone ? html` <span class="chip gray" title="No longer with us (former, offboarded or being let go on the roster) — preferences kept in case they come back">Former</span>` : ''}</span>
+            <span class="dv-name">${n}${gone ? html` <span class="chip gray" title="No longer with us (former, offboarded or being let go on the roster) — preferences kept in case they come back">Former</span>`
+              : inactive ? html` <span class="chip amber" title=${INACTIVE_NOTE}>${leftChip({ why: 'amazon' })}</span>` : ''}</span>
             <span class="dv-chips">${chips.length
               ? chips.map((c) => html`<span class=${'chip ' + (c.startsWith('Unavailable') ? 'dv-unav' : 'blue')}>${c}</span>`)
               : html`<span class="muted small">No preferences</span>`}</span>

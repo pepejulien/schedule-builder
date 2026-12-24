@@ -24,6 +24,7 @@ import { loadLeftHide, saveLeftHide, leftKeys, newLeftKeys, staysShown } from '.
 import { driverIds, renameLocks } from '../lib/driver-identity.js';
 import { certIndex, canDrive, certLabel } from '../lib/van-certs.js';
 import { inactiveIndex, leftTip, leftChip, isInactive, openLeftShift, countsWithoutGone } from '../lib/inactive.js';
+import { nameMatch, rowShown, otherNames } from '../lib/driver-search.js';
 import { AlertCards } from './alert-cards.js';
 import { answerNote, dispatchNote } from './answer-note.js';
 import { routeDays, backupDays, rtMismatches, rtBackupShown, worst7IfSent, liveRisks } from './limits.js';
@@ -70,8 +71,6 @@ const MARKS = [
   ['off', 'Day off', 'They asked for the day off during the week.'],
 ];
 
-// Name search ignores case and accents ("jose" finds "José").
-const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 // The sort choice is a per-device convenience (Jose 2026-10-06). A-Z is the default (Jose 2026-10-11):
 // the new key puts everyone back on it once.
 const SORT_KEY = 'lv_sort2';
@@ -389,7 +388,7 @@ const DAY_ORDER = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 // What one driver is doing on one day, and everything that can be done about it.
 // rt = the same driver as the hours checks see them (withRouteTracker: today's open route), 2026-10-10
-function CellMenu({ d, day, info, mark, busy, onClose, act, opt, fills, view, risk, note, onSaveNote, late, rec, onSaveLate, route, rt, rosterGone }) {
+function CellMenu({ d, day, info, mark, busy, onClose, act, opt, fills, view, risk, note, onSaveNote, late, rec, onSaveLate, route, rt, rosterGone, inactive }) {
   const gone = mark && mark.kind === 'left';
   const v = (d.cells || {})[day] || '';
   const c = cellInfo(v);
@@ -527,7 +526,9 @@ function CellMenu({ d, day, info, mark, busy, onClose, act, opt, fills, view, ri
 
       ${kind === 'disp' || kind === 'meet' || kind === 'trainer' || kind === 'trainee' || role || mark || free ? '' : html`<p class="muted">Nothing to change here.</p>`}
       ${info.open && !d.left ? html`<div class="dm-sec">${first} left the company</div>
-        ${rosterGone && role ? html`<div class="dm-info warn">The roster says ${first} no longer works here, but this shift is still under them
+        ${rosterGone && role && inactive ? html`<div class="dm-info warn">Amazon doesn't have ${first} as active. If this shift isn't happening,
+          use “Remove the shift” or “Give it to someone else” above. The button below is only for someone who really left.</div>`
+        : rosterGone && role ? html`<div class="dm-info warn">The roster says ${first} no longer works here, but this shift is still under them
           (Route Tracker still lists it). If that's right, take them off below.</div>` : ''}
         <div class="dm-grid one"><${Act} icon="⏏" title="Quit or fired" sub=${`Every shift from ${day} on comes off — the slots open up`}
           tone="dm-danger" busy=${busy} onClick=${() => act('left', { name: d.name, day })} /></div>` : ''}
@@ -574,9 +575,9 @@ function WeekShifts({ d, view, opts, busy, onClose, onPick, onBackup }) {
 
 // "Add a driver to this week" (card #3573): the active drivers who aren't rows of the week
 // (lib/add-to-week.js notOnWeek), an "excluded" tag on the standing exclude list's names.
-function AddToWeek({ list, busy, ready, loaded, onClose, onPick }) {
+function AddToWeek({ list, busy, ready, loaded, onClose, onPick, namesOf }) {
   const [q, setQ] = useState('');
-  const shown = list.filter((c) => !q.trim() || fold(c.name).includes(fold(q.trim())));
+  const shown = list.filter((c) => nameMatch(q, c.name, namesOf(c.name, c.tid)));
   return html`<div class="edit-overlay" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div class="edit-modal card">
       <h3>Add a driver to this week</h3>
@@ -607,7 +608,7 @@ function AddToWeek({ list, busy, ready, loaded, onClose, onPick }) {
 const PAIR_GROUPS = [['ok', 'No rule breaks'], ['warn', 'Goes past a soft limit (flagged)'],
   ['confirm', 'Overtime — after a pop-up'], ['confirm6', '6 days out of 7 — after a pop-up'],
   ['blocked', 'Can\'t — compliance rule, or already in a pair']];
-function PairPicker({ req, info, busy, onClose, onPick }) {
+function PairPicker({ req, info, busy, onClose, onPick, namesOf }) {
   const [st, setSt] = useState({ loading: true });
   const [q, setQ] = useState('');
   const [chosen, setChosen] = useState(null);       // a pick that still needs its wave
@@ -623,8 +624,8 @@ function PairPicker({ req, info, busy, onClose, onPick }) {
   const pickWhat = req.as === 'trainer' ? 'trainee' : 'trainer';
   const data = st.data, me = data && data.me;
   const meBlocked = me && me.status === 'blocked';
-  const qf = fold(q.trim());
-  const list = data ? data.candidates.filter((c) => !qf || fold(c.name).includes(qf)) : [];
+  const qf = q.trim();
+  const list = data ? data.candidates.filter((c) => nameMatch(q, c.name, namesOf(c.name))) : [];
   // what they have that day, and what the pair does with it
   const now = (c) => (c.state === 'road' ? `${c.current} route` : c.current || 'Not scheduled');
   const how = (c) => {
@@ -857,6 +858,7 @@ function Board() {
   const [leftHide, setLeftHideState] = useState(() => loadLeftHide(myUid()));   // the "Left the company" box folded (left-hide.js)
   const setLeftHide = (v) => { setLeftHideState(v); saveLeftHide(myUid(), v); };
   const [idsOf, setIdsOf] = useState(null);         // lib/driver-identity.js driverIds (null = names as filed)
+  const [namesOf, setNamesOf] = useState(() => () => []);    // (name, tid) -> their other names, for the search (lib/driver-search.js)
   const [mode, setMode] = useState(readMode);       // a phone: 'day' (one day's list) | 'week' (the grid)
   const [pday, setPday] = useState(null);           // the day the Day view shows (null: firstDay)
   const small = useSmall();
@@ -879,6 +881,7 @@ function Board() {
       if (alive && x) setGoneOf(() => inactiveIndex(x));   // the roster, read fresh each time the board opens
       if (alive && x) setActive(x);                          // "Add a driver to this week" (card #3573)
       if (alive && x) setIdsOf(driverIds(x.info));            // Transporter IDs + old names (#1714)
+      if (alive && x) setNamesOf(() => otherNames(x));
       if (alive && x && x.info && Object.values(x.info).some((d) => d && 'cert' in d)) setCertOf(() => certIndex(x.info));
     })
       .catch(() => {});
@@ -1579,9 +1582,12 @@ function Board() {
   const goneDay = (name, day) => { const dd = view.days.find((y) => y.day === day);
     return !!dd && !!(byName[name] ? goneOn(byName[name], dd.date) : goneOf(name, '', dd.date)); };
   const nGone = view.drivers.filter((x) => goneOn(x, wkEnd)).length;
-  const nGoneHid = showGone ? 0 : view.drivers.filter(goneIdle).length;
-  const shown = view.drivers.filter((x) => (!q.trim() || fold(x.name).includes(fold(q.trim())))
-    && vanOk(x) && (showGone || !goneIdle(x))
+  // a typed name finds them without the switch too (2026-12-24, #3593): rowShown, and no box stays folded over them
+  const searching = !!q.trim();
+  const goneCls = searching ? ' gone-chip' : '';       // a phone's grid hides the name column's chips, not this one
+  const nameOk = (x) => nameMatch(q, x.name, namesOf(x.name, x.tid));
+  const nGoneHid = showGone || searching ? 0 : view.drivers.filter(goneIdle).length;
+  const shown = view.drivers.filter((x) => rowShown(q, x.name, !showGone && goneIdle(x), namesOf(x.name, x.tid)) && vanOk(x)
     && (!bkOnly ? dayF.every((day) => worksOn(x, day))
       : dayF.length ? dayF.every((day) => bkOn(x, day)) : view.days.some((y) => bkOn(x, y.day))));
   const filtered = q.trim() || dayF.length || bkOnly || vanF;
@@ -1608,9 +1614,10 @@ function Board() {
     return { key, meta: { label: `${title} — shifts to cover`, chip }, rows, box: { title, keep, nNew: fresh.length,
       n: rows.reduce((s, x) => s + coverOf.get(x).length, 0) } };
   }).filter((g) => g.rows.length);
+  const leftFolded = leftHide.hidden && !searching;
   const toggleLeft = () => setLeftHide(leftHide.hidden ? { hidden: false, keys: [] } : { hidden: true, keys: leftNow });
   const noSched = dayF.length || bkOnly ? [] : viewRT.drivers.filter((x) => x.notScheduled && vanOk(x)
-    && (!q.trim() || fold(x.name).includes(fold(q.trim())))).sort((a, b) => a.name.localeCompare(b.name));
+    && nameOk(x)).sort((a, b) => a.name.localeCompare(b.name));
   const certChip = (x) => { const c = vanF && certFor(x); return c ? html` <span class="chip ${c === 'EDV' ? 'green' : 'blue'} tier-mini"
     title=${c === 'EDV' ? 'EDV certified on Amazon — may drive EDV and CDV vans' : 'CDV certified on Amazon'}>${certLabel(c)}</span>` : ''; };
   const groups = [
@@ -1758,10 +1765,10 @@ function Board() {
       <${DayPills} view=${view} day=${vday} today=${today} onPick=${setPday} goneOn=${goneOn}
         dot=${canOffers() ? (date) => html`<${OfferDot} date=${date} />` : null} />
       <${DayList} view=${view} viewRT=${viewRT} day=${vday} searching=${!!q.trim() || !!vanF}
-        match=${(n, x) => (!q.trim() || fold(n).includes(fold(q.trim()))) && (!x || vanOk(x))}
+        match=${(n, x) => nameOk(x || { name: n }) && (!x || vanOk(x))}
         Block=${Block} subLine=${subLine} routeFor=${routeFor} amzFor=${amzFor} bkFor=${bkFor} markOf=${markOf} notes=${notes} lates=${lates}
         locks=${locksNow} risks=${risks} ready=${ready} busy=${busy} onCell=${(name, day) => setCell({ name, day })}
-        goneOn=${goneOn} showGone=${showGone} today=${today} leftHide=${leftHide} onLeftHide=${setLeftHide} leftAll=${leftNow}
+        goneOn=${goneOn} showGone=${showGone || searching} today=${today} leftHide=${searching ? null : leftHide} onLeftHide=${searching ? null : setLeftHide} leftAll=${leftNow}
         onCounts=${setCounter} onFind=${goFind} strip=${html`${stripFor(vday)}${tradesFor(vday)}`}
         onPost=${canOffers() ? (date) => setPostAt(date) : null}
         offerLine=${canOffers() ? (date) => html`<${OfferDayLine} date=${date} />` : null} />` : html`
@@ -1803,13 +1810,13 @@ function Board() {
             ${nobody}</td></tr>` : ''}
           ${groups.map((g) => html`
             ${g.box ? html`<tr class="tier-sep lv-lefthead"><td colspan=${nCols}><span class="chip ${g.meta.chip}">${
-                leftHide.hidden ? `${g.box.title} — ${g.box.n} shift${g.box.n === 1 ? '' : 's'} to cover` : g.meta.label}</span>
-              ${leftHide.hidden ? (g.box.keep.length ? html`<span class="muted"> · today's and tomorrow's always show</span>` : '') : html`<span class="muted"> · ${g.rows.length}</span>`}
-              ${leftHide.hidden && g.box.nNew ? html` <span class="chip lv-leftnew" title="Shifts to cover that came up since you hid this">+${g.box.nNew} new</span>` : ''}
-              <button class="link small lv-lefttog" aria-expanded=${!leftHide.hidden} data-spark="left-hide" onClick=${toggleLeft}>${leftHide.hidden ? 'Show ▸' : 'Hide ▾'}</button></td></tr>`
+                leftFolded ? `${g.box.title} — ${g.box.n} shift${g.box.n === 1 ? '' : 's'} to cover` : g.meta.label}</span>
+              ${leftFolded ? (g.box.keep.length ? html`<span class="muted"> · today's and tomorrow's always show</span>` : '') : html`<span class="muted"> · ${g.rows.length}</span>`}
+              ${leftFolded && g.box.nNew ? html` <span class="chip lv-leftnew" title="Shifts to cover that came up since you hid this">+${g.box.nNew} new</span>` : ''}
+              ${searching ? '' : html`<button class="link small lv-lefttog" aria-expanded=${!leftHide.hidden} data-spark="left-hide" onClick=${toggleLeft}>${leftHide.hidden ? 'Show ▸' : 'Hide ▾'}</button>`}</td></tr>`
             : g.meta ? html`<tr class="tier-sep"><td colspan=${nCols}><span class="chip ${g.meta.chip}">${g.meta.label}</span>
               <span class="muted"> · ${g.rows.length}</span></td></tr>` : ''}
-            ${(g.box && leftHide.hidden ? g.box.keep : g.rows).map((x) => {
+            ${(g.box && leftFolded ? g.box.keep : g.rows).map((x) => {
               const nWorked = (x.worked_dates || []).length;
               const tm = TIER_META[x.cls] || TIER_META.free;
               const now = risks[x.name] && risks[x.name].now;
@@ -1817,8 +1824,8 @@ function Board() {
                 <td class="lv-namecol">${x.notScheduled ? html`<b class="lv-name">${x.name}</b> <span class="chip gray" title="In Route Tracker, not on this week's schedule — hours checks only">not on the schedule</span>`
                   : html`<button class="link lv-name" title=${x.left ? `${x.name} left the company` : 'Give ' + x.name + ' a shift'}
                   onClick=${() => (x.left ? setCell({ name: x.name, day: x.left }) : setAdder({ name: x.name }))}>${x.name}</button>`}
-                  ${x.left ? html` <span class="chip gray" title="Left the company">Left ${x.left}</span>`
-                    : goneOn(x, wkEnd) ? html` <span class="chip ${isInactive(goneOn(x, wkEnd)) ? 'amber' : 'gray'}" title=${leftTip(goneOn(x, wkEnd))}>${leftChip(goneOn(x, wkEnd))}</span>` : ''}${certChip(x)}
+                  ${x.left ? html` <span class=${'chip gray' + goneCls} title="Left the company">Left ${x.left}</span>`
+                    : goneOn(x, wkEnd) ? html` <span class=${`chip ${isInactive(goneOn(x, wkEnd)) ? 'amber' : 'gray'}${goneCls}`} title=${leftTip(goneOn(x, wkEnd))}>${leftChip(goneOn(x, wkEnd))}</span>` : ''}${certChip(x)}
                   ${sortBy === 'name' ? html` <span class="chip ${tm.chip} tier-mini">${tm.short}</span>` : ''}
                   ${(x.helper_days || []).length ? html` <span class="chip trainer-chip" title="Trains a new hire this week">Trainer</span>` : ''}
                   ${subLine(x)}
@@ -1902,6 +1909,7 @@ function Board() {
 
     ${cell && byName[cell.name] ? html`<${CellMenu} d=${byName[cell.name]} day=${cell.day}
       info=${view.days.find((x) => x.day === cell.day)} mark=${markOf(cell.name, cell.day)} busy=${busy} rosterGone=${goneDay(cell.name, cell.day)}
+      inactive=${isInactive(goneOn(byName[cell.name], (view.days.find((x) => x.day === cell.day) || {}).date))}
       opt=${opts && opts.data && opts.data.name === cell.name ? (opts.data.days.find((x) => x.day === cell.day) || null) : null}
       fills=${waveFills(view, cell.day)} view=${view} risk=${risks[cell.name]} rt=${riskBy[cell.name]}
       note=${notes[(view.days.find((x) => x.day === cell.day) || {}).date + '|' + cell.name]}
@@ -1932,7 +1940,7 @@ function Board() {
       }} />` : ''}
     ${pairer && view.days.find((x) => x.day === pairer.day) ? html`<${PairPicker} req=${pairer}
       info=${view.days.find((x) => x.day === pairer.day)} busy=${busy}
-      onClose=${() => setPairer(null)} onPick=${pairPick} />` : ''}
+      namesOf=${namesOf} onClose=${() => setPairer(null)} onPick=${pairPick} />` : ''}
     ${mover ? html`<${SlotEditor} editor=${mover} busy=${busy}
       cands=${moverCands && moverCands.list ? { ...moverCands, list: moverCands.list.filter((c) => !goneDay(c.name, mover.day)) } : moverCands}
       onPick=${(n) => moveTo(n)} onClose=${() => setMover(null)}
@@ -1952,7 +1960,7 @@ function Board() {
       onClose=${() => setAdder(null)} onPick=${(day, w, road) => addWave(adder.name, day, w, road, adder.byHand)}
       onBackup=${adder.byHand ? (day, bk) => addBackup(adder.name, day, bk) : undefined} />` : ''}
     ${extraPick ? html`<${AddToWeek} list=${notOnWeek(active, view.drivers, sel, excl)} busy=${busy} ready=${ready} loaded=${!!active}
-      onClose=${() => setExtraPick(false)} onPick=${pickToWeek} />` : ''}
+      namesOf=${namesOf} onClose=${() => setExtraPick(false)} onPick=${pickToWeek} />` : ''}
     ${confirm ? html`<${ConfirmOverride} req=${confirm} onCancel=${() => setConfirm(null)}
       onConfirm=${() => { const q = confirm; setConfirm(null); q.run(); }} />` : ''}
     ${limit ? html`<${LimitConfirm} req=${limit} onCancel=${() => setLimit(null)}

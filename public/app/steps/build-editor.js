@@ -16,13 +16,13 @@ import { parseISODate } from '../lib/weeks.js';
 import { candGroup, groupClass, isOff } from '../lib/cand-groups.js';
 import { TIER_META, TIER_ORDER, ConfirmOverride, LimitConfirm, runConfirmed } from './step9-build.js';
 import { lockState } from '../lib/locks.js';
+import { nameMatch } from '../lib/driver-search.js';
 import { LockMark } from '../live/lock-mark.js';
 import { saveToHub } from '../hub-draft-ui.js';
 
 const DAY_IDX = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 const shortDate = (iso) => { const d = parseISODate(iso); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const longDate = (iso) => parseISODate(iso).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-// name search ignores case and accents
 const fold = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const WHAT = { road: 'route', backup: 'backup' };
@@ -184,8 +184,8 @@ function CandRow({ c, busy, onPick, extra }) {
 
 function Grouped({ list, busy, onPick, q, row }) {
   const [showBlocked, setShowBlocked] = useState(false);
-  const qf = fold(q.trim());
-  const shown = qf ? list.filter((c) => fold(c.name).includes(qf)) : list;
+  const qf = q.trim();
+  const shown = list.filter((c) => nameMatch(q, c.name));
   if (!shown.length) return html`<p class="muted">${qf ? `Nobody matches “${q.trim()}”.` : 'Nobody to list.'}</p>`;
   return GROUPS.map(([status, label]) => {
     const g = shown.filter((c) => candGroup(c) === status);
@@ -475,8 +475,8 @@ export function WeekGrid({ r, cov, busy, moving, cands, onCell, onName, onTake, 
   const days = r.days || [];
   const start = (days[0] || {}).date || '';
   const nDays = (d) => (d.worked_dates || []).filter((x) => x >= start).length;
-  const qf = fold(q.trim());
-  let rows = (r.drivers || []).filter((d) => !qf || fold(d.name).includes(qf));
+  const qf = q.trim();
+  let rows = (r.drivers || []).filter((d) => nameMatch(q, d.name));
   if (only === 'six') rows = rows.filter((d) => nDays(d) >= (lim.max_worked_days || 5) + 1 || d.streak > (lim.max_consecutive || 5));
   if (only === 'short') rows = rows.filter((d) => nDays(d) < 4);
   const cmp = { name: (a, b) => a.name.localeCompare(b.name), hours: (a, b) => b.hours - a.hours || a.name.localeCompare(b.name),

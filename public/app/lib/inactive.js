@@ -120,6 +120,9 @@ export const leftTip =(g) => (g && g.why === 'end' ? `Left the company (last day
   : isInactive(g) ? "Amazon doesn't have this driver as active, so they can't take a route. Take the shift off or give it to someone else."
   : 'No longer with us (Amazon offboarded or marked former on the roster) — give this shift to someone else');
 
+// the same chip where there is no shift to give away: Driver preferences and a week not built yet (2026-12-24, #3593)
+export const INACTIVE_NOTE = "Amazon doesn't have this driver as active (suspended, on leave…). The build leaves them out; their preferences and days off are kept.";
+
 // A day's head counts without the drivers who left (2026-12-08, Jose: JoeDon Nippert): someone offboarded on the
 // roster keeps their shifts in the schedule (only the board's "Left the company" takes them off), so they were
 // counted in "N/M drivers · N/M backups" at the top. From today on, a gone driver's route / backup that day is

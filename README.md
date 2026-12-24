@@ -147,7 +147,8 @@
 > day. The Live board hides their rows on a week (phone: a day) where they have no work, tags the ones who still
 > do **Left** (or **Inactive on Amazon** when the roster has no end date — `docs/live-left-box.md`), keeps them out of
 > "Who can work extra?" / "give this shift to someone else", and has a **Show drivers who left or are inactive** toggle. The build leaves them out of an availability export (with a *keep* link). Read fresh each
-> time; nothing saved is changed. Test: `node tests/inactive_test.mjs`.
+> time; nothing saved is changed. Test: `node tests/inactive_test.mjs`. A typed search still finds them
+> (`app/lib/driver-search.js`, the one search of every driver box — `docs/driver-search.md`).
 > **Their time off (card #1511):** on the Requests page (and its nav badge) the same test drops, from today on, their
 > days off and their waiting / approved day-off reviews — from the list, the off counts and the alert
 > (`requests-model.js withoutGone`); past days and denied reviews stay as history. A day off the hub marked
