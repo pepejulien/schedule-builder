@@ -748,10 +748,10 @@ function PickUndo({ picked, busy, onUndo, onGone }) {
 // day and role, safest first. picked (optional): the last pick, still undoable (PickUndo).
 // extra / onPickExtra (card #3573): active drivers not on the week, below the list (notOnWeek)
 function Finder({ view, finder, setFinder, ready, rev, busy, onPick, picked, onUndoPick, onPickGone, gone = () => false,
-  extra = [], onPickExtra }) {
+  extra = [], onPickExtra, counted = (dd) => dd }) {
   const [st, setSt] = useState(null);
   const days = view.days.filter((x) => x.open);
-  const info = view.days.find((x) => x.day === finder.day);
+  const info = counted(view.days.find((x) => x.day === finder.day));   // the same counts as the day (without gone drivers)
   useEffect(() => {
     if (!ready || !finder.day) { setSt(null); return undefined; }
     let alive = true;
@@ -1765,7 +1765,7 @@ function Board() {
         ${filtered && !dayMode ? html`<span class="muted">${shown.length} of ${view.drivers.length} drivers</span>` : ''}
       </div>
       ${dayMode ? html`
-      <${DayPills} view=${view} day=${vday} today=${today} onPick=${setPday}
+      <${DayPills} view=${view} day=${vday} today=${today} onPick=${setPday} goneOn=${goneOn}
         dot=${canOffers() ? (date) => html`<${OfferDot} date=${date} />` : null} />
       <${DayList} view=${view} viewRT=${viewRT} day=${vday} searching=${!!q.trim() || !!vanF}
         match=${(n, x) => (!q.trim() || fold(n).includes(fold(q.trim()))) && (!x || vanOk(x))}
@@ -1897,6 +1897,7 @@ function Board() {
     </div>
 
     <${Finder} view=${view} finder=${finder} setFinder=${setFinder} ready=${ready} rev=${data.rev} busy=${busy} gone=${goneDay}
+      counted=${(dd) => countsWithoutGone(dd, view.drivers, goneOn, today)}
       onPick=${finderPick} picked=${pickLive} extra=${notOnWeek(active, view.drivers, sel, excl)} onPickExtra=${finderPickExtra} onUndoPick=${undoPick} onPickGone=${() => setPicked(null)} />
 
     <div class="card">

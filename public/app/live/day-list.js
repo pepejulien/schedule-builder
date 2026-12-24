@@ -26,9 +26,11 @@ export function firstDay(view, today) {
 }
 
 // dot (optional): date -> the pill's VET / VTO dot
-export function DayPills({ view, day, today, onPick, dot }) {
+// goneOn (optional, 2026-12-24): each pill counts like the day it opens (countsWithoutGone); without it, the week's counts
+export function DayPills({ view, day, today, onPick, dot, goneOn = null }) {
+  const days = goneOn ? view.days.map((x) => countsWithoutGone(x, view.drivers, goneOn, today)) : view.days;
   return html`<div class="lvd-pills" role="tablist" aria-label="Day">
-    ${view.days.map((x) => html`<button role="tab" aria-selected=${x.day === day} data-date=${x.date}
+    ${days.map((x) => html`<button role="tab" aria-selected=${x.day === day} data-date=${x.date}
       class=${'lvd-pill' + (x.day === day ? ' on' : '') + (x.date === today ? ' today' : '') + (x.open ? '' : ' closed')}
       onClick=${() => onPick(x.day)}>
       <b>${x.day}${dot ? dot(x.date) : ''}</b><span>${shortDate(x.date)}</span>

@@ -1,5 +1,10 @@
 # Live board: "Inactive on Amazon" and "Left the company" — shifts to cover
 
+> **Every count on the board leaves out gone drivers (2026-12-24, card #6587 follow-up).** The phone's day buttons
+> (`day-list.js DayPills`, `goneOn` prop) and the "Who can work extra?" card's open line (`Finder`, `counted` prop)
+> showed the week's raw `routes_filled` (button 6/6 over a day saying 4/6). Both now use `countsWithoutGone`, like the
+> day itself and the computer's grid: from today on only, display only. A new count on the board should use it too.
+
 > **Inactive on Amazon is its own box (2026-12-24, request #3577 — McCloy suspended, Barnes on workers' comp; both
 > were shown as "Left").** `inactiveIndex` tells the two apart from what dispatch/lists already sends: a `leftInfo`
 > entry **with an `endDate`** = left (`why: 'roster'`); **blank `endDate`** = off Amazon's active list, departure not
