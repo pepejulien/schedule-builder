@@ -5,7 +5,7 @@ import { inactiveIndex, goneForWeek, lastDaysInWeek, isWorkCell, leftTip, leftCh
 import { assembleFromWizard } from '../public/app/build-inputs.js';
 import { withoutGone, dayViews, conflictsOf, reviewsWaiting } from '../public/app/live/requests-model.js';
 import { weekUnavailable } from '../public/app/lib/driver-prefs.js';
-import { waveFills, openWaveFills } from '../public/app/live/live-model.js';
+import { waveFills, openWaveFills, pairList } from '../public/app/live/live-model.js';
 
 let pass = 0, fail = 0;
 const fails = [];
@@ -191,6 +191,18 @@ eq('end date before the Sunday = gone', goneForWeek(['Dana Leaving'], active, '2
   eq('wave of 3 with one inactive: 2 filled', openWaveFills(view, thu, g, T), { '10:25 AM': 2, '10:45 AM': 1 });
   eq('nobody gone: unchanged', openWaveFills(view, thu, () => false, T), waveFills(view, 'Thu'));
   eq('past day unchanged', openWaveFills(view, { day: 'Wed', date: '2026-12-23' }, g, T), { '10:25 AM': 3 });
+}
+
+{ // the training pair picker (card #6647): pairList over the roster's own test
+  const idx = inactiveIndex({ drivers: ['Here H', 'Last Day'], info: { 'Last Day': { endDate: '2026-12-24' } },
+    left: { 'Ina Ctive': { endDate: '' }, 'Gone Forgood': { endDate: '2026-12-01' } } });
+  const dates = { Thu: '2026-12-24', Fri: '2026-12-25' };
+  const gone = (name, day) => !!idx(name, '', dates[day]);
+  const all = ['Here H', 'Ina Ctive', 'Gone Forgood', 'Last Day', 'New Hire'].map((name) => ({ name }));
+  const names = (day, q) => pairList(all, day, gone, (c) => c.name.toLowerCase().includes(q)).map((c) => c.name);
+  eq('inactive and left are out, a new hire stays', names('Thu', ''), ['Here H', 'Last Day', 'New Hire']);
+  eq('gone after their last day', names('Fri', ''), ['Here H', 'New Hire']);
+  eq('a search does not bring them back', [names('Thu', 'ina'), names('Thu', 'gone')], [[], []]);
 }
 
 console.log(`inactive: ${pass} passed, ${fail} failed`);

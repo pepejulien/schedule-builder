@@ -25,3 +25,7 @@
 >
 > Unchanged: the build leaves them out, "Who can work extra?" and "give this shift to someone else" never offer them, the
 > counts on top. Searching saves nothing. Test: `node tests/driver_search_test.mjs`.
+>
+> **The training pair picker doesn't offer them either (card #6647).** Both directions and every group, searched or not,
+> by the same day test (`goneDay`, `live-model.js pairList`). Its search only narrows that list. Pairs already on the
+> schedule are unchanged.

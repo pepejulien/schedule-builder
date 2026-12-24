@@ -323,6 +323,12 @@ export function openWaveFills(view, dd, goneOn, today) {
   return waveFills(view, dd.day, (x) => dd.date >= today && goneOn(x, dd.date));
 }
 
+// Who a training-pair picker lists (card #6647): the engine's candidates without whoever gone(name, day) says
+// left or is inactive that day — a typed search (match) doesn't bring them back.
+export function pairList(candidates, day, gone, match) {
+  return candidates.filter((c) => !gone(c.name, day) && match(c));
+}
+
 // Short text for a grid cell.
 export function cellText(v) {
   const s = String(v || '');

@@ -35,7 +35,7 @@ import {
   WaveEditor, SlotEditor, ConfirmOverride, LimitConfirm, runConfirmed as runConfirmedAll, overtimeOnly, TIER_META, TIER_ORDER,
 } from '../steps/step9-build.js';
 import {
-  loadEngine, saveWeek, logLines, summaryFromReport, sundayOf, todayISO, cellInfo, openWaveFills,
+  loadEngine, saveWeek, logLines, summaryFromReport, sundayOf, todayISO, cellInfo, openWaveFills, pairList,
   WAVE_COLORS, SHIFT_COLORS, ACT_LOADED, actualSig, prevISO, riskCardHtml, roomOn, clockOutBy, missingDays, workedSig, actualList,
   notePrevSummary, prevTailRev, doneDates, HARD_RUN,
 } from './live-model.js';
@@ -609,7 +609,7 @@ function AddToWeek({ list, busy, ready, loaded, onClose, onPick, namesOf }) {
 const PAIR_GROUPS = [['ok', 'No rule breaks'], ['warn', 'Goes past a soft limit (flagged)'],
   ['confirm', 'Overtime — after a pop-up'], ['confirm6', '6 days out of 7 — after a pop-up'],
   ['blocked', 'Can\'t — compliance rule, or already in a pair']];
-function PairPicker({ req, info, busy, onClose, onPick, namesOf }) {
+function PairPicker({ req, info, busy, onClose, onPick, namesOf, gone }) {
   const [st, setSt] = useState({ loading: true });
   const [q, setQ] = useState('');
   const [chosen, setChosen] = useState(null);       // a pick that still needs its wave
@@ -626,7 +626,7 @@ function PairPicker({ req, info, busy, onClose, onPick, namesOf }) {
   const data = st.data, me = data && data.me;
   const meBlocked = me && me.status === 'blocked';
   const qf = q.trim();
-  const list = data ? data.candidates.filter((c) => nameMatch(q, c.name, namesOf(c.name))) : [];
+  const list = data ? pairList(data.candidates, req.day, gone, (c) => nameMatch(q, c.name, namesOf(c.name))) : [];
   // what they have that day, and what the pair does with it
   const now = (c) => (c.state === 'road' ? `${c.current} route` : c.current || 'Not scheduled');
   const how = (c) => {
@@ -1944,7 +1944,7 @@ function Board() {
       }} />` : ''}
     ${pairer && view.days.find((x) => x.day === pairer.day) ? html`<${PairPicker} req=${pairer}
       info=${view.days.find((x) => x.day === pairer.day)} busy=${busy}
-      namesOf=${namesOf} onClose=${() => setPairer(null)} onPick=${pairPick} />` : ''}
+      namesOf=${namesOf} gone=${goneDay} onClose=${() => setPairer(null)} onPick=${pairPick} />` : ''}
     ${mover ? html`<${SlotEditor} editor=${mover} busy=${busy}
       cands=${moverCands && moverCands.list ? { ...moverCands, list: moverCands.list.filter((c) => !goneDay(c.name, mover.day)) } : moverCands}
       onPick=${(n) => moveTo(n)} onClose=${() => setMover(null)}
