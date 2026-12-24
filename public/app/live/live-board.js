@@ -34,7 +34,7 @@ import {
   WaveEditor, SlotEditor, ConfirmOverride, LimitConfirm, runConfirmed as runConfirmedAll, overtimeOnly, TIER_META, TIER_ORDER,
 } from '../steps/step9-build.js';
 import {
-  loadEngine, saveWeek, logLines, summaryFromReport, sundayOf, todayISO, cellInfo,
+  loadEngine, saveWeek, logLines, summaryFromReport, sundayOf, todayISO, cellInfo, waveFills,
   WAVE_COLORS, SHIFT_COLORS, ACT_LOADED, actualSig, prevISO, riskCardHtml, roomOn, clockOutBy, missingDays, workedSig, actualList,
   notePrevSummary, prevTailRev, doneDates, HARD_RUN,
 } from './live-model.js';
@@ -206,16 +206,6 @@ function NotHere() {
 // "10:05 AM" < "10:25 AM" < "1:05 PM"
 const waveMins = (w) => { const m = String(w).match(/(\d{1,2}):(\d{2}) ([AP]M)/); if (!m) return 9999;
   return ((+m[1] % 12) + (m[3] === 'PM' ? 12 : 0)) * 60 + +m[2]; };
-
-// Routes driven per wave on a day, from the grid (trainees drive).
-function waveFills(view, day) {
-  const out = {};
-  for (const x of view.drivers) {
-    const c = cellInfo((x.cells || {})[day]);
-    if (c.kind === 'road' || c.kind === 'trainee') out[c.top] = (out[c.top] || 0) + 1;
-  }
-  return out;
-}
 
 // Jose 2026-10-06: clicking a day shows THAT day's choices right away — every
 // wave from the color key (a full wave, or one the day has no routes in yet,
@@ -1947,10 +1937,11 @@ function Board() {
       cands=${moverCands && moverCands.list ? { ...moverCands, list: moverCands.list.filter((c) => !goneDay(c.name, mover.day)) } : moverCands}
       onPick=${(n) => moveTo(n)} onClose=${() => setMover(null)}
       onRemove=${async () => { const m = await run('apply', { day: mover.day, role: mover.role, from_name: mover.fromName }); if (m.ok) setMover(null); }} />` : ''}
-    ${counter && view.days.find((x) => x.day === counter && x.open) ? html`<${CountsEditor}
-      info=${view.days.find((x) => x.day === counter)} fills=${waveFills(view, counter)} busy=${busy}
+    ${view.days.filter((x) => x.day === counter && x.open).map((dd) => html`<${CountsEditor}
+      info=${countsWithoutGone(dd, view.drivers, goneOn, today)} busy=${busy}
+      fills=${waveFills(view, dd.day, (x) => dd.date >= today && goneOn(x, dd.date))}
       onClose=${() => setCounter(null)}
-      onSave=${async (p) => { const m = await run('set_counts', p); if (m.ok) setCounter(null); else toast(m.error.message, 'err'); }} />` : ''}
+      onSave=${async (p) => { const m = await run('set_counts', p); if (m.ok) setCounter(null); else toast(m.error.message, 'err'); }} />`)}
     ${lefter && byName[lefter.name] ? html`<${LeftConfirm} d=${byName[lefter.name]} day=${lefter.day} view=${view} busy=${busy}
       onCancel=${() => setLefter(null)}
       onConfirm=${async (day, note) => { const m = await run('set_left', { name: lefter.name, day, note }); if (m.ok) setLefter(null); else toast(m.error.message, 'err'); }} />` : ''}

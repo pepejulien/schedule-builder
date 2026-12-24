@@ -307,6 +307,16 @@ export function cellInfo(v, why) {
   return { kind: 'meet', top: s, sub: '', bg: SHIFT_COLORS.meet };
 }
 
+// Routes driven per wave on a day, from the grid (trainees drive). skip(x) true = leave that driver out.
+export function waveFills(view, day, skip) {
+  const out = {};
+  for (const x of view.drivers) {
+    const c = cellInfo((x.cells || {})[day]);
+    if ((c.kind === 'road' || c.kind === 'trainee') && !(skip && skip(x))) out[c.top] = (out[c.top] || 0) + 1;
+  }
+  return out;
+}
+
 // Short text for a grid cell.
 export function cellText(v) {
   const s = String(v || '');

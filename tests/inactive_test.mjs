@@ -5,6 +5,7 @@ import { inactiveIndex, goneForWeek, lastDaysInWeek, isWorkCell, leftTip, leftCh
 import { assembleFromWizard } from '../public/app/build-inputs.js';
 import { withoutGone, dayViews, conflictsOf, reviewsWaiting } from '../public/app/live/requests-model.js';
 import { weekUnavailable } from '../public/app/lib/driver-prefs.js';
+import { waveFills } from '../public/app/live/live-model.js';
 
 let pass = 0, fail = 0;
 const fails = [];
@@ -158,6 +159,26 @@ eq('end date before the Sunday = gone', goneForWeek(['Dana Leaving'], active, '2
   eq('gone backup not counted', countsWithoutGone({ ...dd, day: 'Tue', date: '2026-12-08' }, drs, g, '2026-12-08').backup_filled, 2);
   eq('past day unchanged', countsWithoutGone({ ...dd, date: '2026-12-01' }, drs, g, '2026-12-08').routes_filled, 41);
   eq('nobody gone: same object', countsWithoutGone(dd, drs, () => false, '2026-12-08') === dd, true);
+}
+
+{ // the counts box (card #6626): its "Have" numbers match the day's header; what it saves stays the week's own counts
+  const T = '2026-12-24';
+  const a = { drivers: ['Here H', 'Also A'], info: {}, left: { 'Gone Route': { endDate: '' }, 'Gone Backup': { endDate: '' } } };
+  const idx = inactiveIndex(a);
+  const g = (x, iso) => idx(x.name, '', iso);
+  const view = { drivers: [{ name: 'Here H', cells: { Thu: '10:25 AM' } }, { name: 'Also A', cells: { Thu: '10:45 AM' } },
+    { name: 'Gone Route', cells: { Thu: '10:45 AM' } }, { name: 'Gone Backup', cells: { Thu: '10:45 AM Backup' } }] };
+  const dd = { day: 'Thu', date: T, routes: 3, routes_filled: 3, backup: 1, backup_filled: 1, waves: { '10:25 AM': 1, '10:45 AM': 2 } };
+  const box = (d) => ({ info: countsWithoutGone(d, view.drivers, g, T),
+    fills: waveFills(view, d.day, (x) => d.date >= T && g(x, d.date)) });
+  const now = box(dd);
+  eq('inactive route driver off their wave', now.fills, { '10:25 AM': 1, '10:45 AM': 1 });
+  eq('routes in all + backups match the header', [now.info.routes_filled, now.info.backup_filled], [2, 0]);
+  eq('waves add up to routes in all', Object.values(now.fills).reduce((t, n) => t + n, 0), now.info.routes_filled);
+  eq('saved counts untouched (Save check)', [now.info.waves, now.info.backup, now.info.routes], [dd.waves, 1, 3]);
+  const past = box({ ...dd, date: '2026-12-23' });
+  eq('past day keeps its waves', past.fills, { '10:25 AM': 1, '10:45 AM': 2 });
+  eq('past day keeps its totals', [past.info.routes_filled, past.info.backup_filled], [3, 1]);
 }
 
 console.log(`inactive: ${pass} passed, ${fail} failed`);

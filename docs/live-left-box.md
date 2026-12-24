@@ -1,5 +1,10 @@
 # Live board: "Inactive on Amazon" and "Left the company" — shifts to cover
 
+> **The counts box too (2026-12-24, card #6626).** Tapping a day's counts (`counts-editor.js`, Live board only):
+> the "Have" column (each wave, routes in all, backups) and the "over" line leave out the same drivers, from today on
+> (`live-model.js waveFills`, `skip`). The typed / saved counts and the Save check stay the week's own. Step 9 is
+> unchanged. The wave buttons in a driver's day menu still count everyone, as the engine does when it adds one.
+
 > **Every count on the board leaves out gone drivers (2026-12-24, card #6587 follow-up).** The phone's day buttons
 > (`day-list.js DayPills`, `goneOn` prop) and the "Who can work extra?" card's open line (`Finder`, `counted` prop)
 > showed the week's raw `routes_filled` (button 6/6 over a day saying 4/6). Both now use `countsWithoutGone`, like the
